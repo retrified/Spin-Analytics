@@ -47,5 +47,43 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   const noEffort=raw.split('\n').map((line,i)=>i&&line.startsWith('Jack Holloway,2027-02-14,')?line.replace(/,94(\r?)$/,',$1'):line).join('\n');
   const missing=run('penStats(parseFile('+JSON.stringify(noEffort)+','+JSON.stringify(demo)+").rows,'four-seam').get('jack holloway').at(-1)");
   assert.notEqual(noEffort,raw);assert.equal(missing.flag,'Effort not logged');
-  console.log('Passed tests covering batch and combined demo import, original trends, effort parsing, invalid input, read-only effort, legacy storage migration, all severity levels, minimum sample, matching and duplicate dates.');
+
+  const tmHeader='PitchNo,Date,UTCDate,LocalDateTime,Pitcher,RelSpeed,SpinRate,AutoPitchType,TaggedPitchType,GameID,SessionID,effort_pct';
+  const tmRows=[
+    '1,2027-02-01,2027-02-02,2027-02-01T18:45:00-06:00,"Rivera, Alex",90,2300,Four-Seam,Undefined,game-a,,',
+    '2,2027-02-01,2027-02-02,2027-02-01T18:45:00-06:00,"Rivera, Alex",92,,Four-Seam,,game-a,,',
+    '1,2027-02-01,2027-02-02,2027-02-01T20:45:00-06:00,"Rivera, Alex",93,2400,Four-Seam,Slider,game-b,,95%',
+    '1,,2027-02-05,2027-02-04T18:45:00-06:00,"Lee, Jordan",88,Undefined,Four-Seam,Undefined,game-c,pen-c,',
+    '1,,2027-02-06,,"Lee, Jordan",89,0,Four-Seam,Undefined,game-d,,'
+  ];
+  const tmRaw='\uFEFF'+[tmHeader,...tmRows].join('\r\n');
+  const call=(code)=>run(code);
+  const parsed=JSON.parse(call('JSON.stringify(parseFile('+JSON.stringify(tmRaw)+',"trackman.csv"))'));
+  assert.equal(parsed.trackman,true);
+  assert.deepEqual(parsed.flags,[]);
+  assert.deepEqual(parsed.rows.map(r=>[r.athlete,r.date,r.velo,r.spin,r.type,r.session,r.effort]),[
+    ['Rivera, Alex','2027-02-01',90,2300,'Four-seam','game-a',null],
+    ['Rivera, Alex','2027-02-01',92,null,'Four-seam','game-a',null],
+    ['Rivera, Alex','2027-02-01',93,2400,'Slider','game-b',95],
+    ['Lee, Jordan','2027-02-04',88,null,'Four-seam','pen-c',null],
+    ['Lee, Jordan','2027-02-06',89,null,'Four-seam','game-d',null],
+  ]);
+  const met='PitchNo,Date,Pitcher,RelSpeed,SpinRate\n1,2027-02-05,Metric Tester,144.84096,2300';
+  assert.ok(Math.abs(call('parseFile('+JSON.stringify(met)+',"metric.csv","kmh").rows[0].velo')-90)<1e-9);
+  const metMS=met.replace('144.84096','40.2336');
+  assert.ok(Math.abs(call('parseFile('+JSON.stringify(metMS)+',"metric.csv","ms").rows[0].velo')-90)<1e-9);
+  const standard='athlete,date,pitch,velocity,spin\nStandard Tester,2027-02-05,1,92,2300';
+  assert.equal(call('parseFile('+JSON.stringify(standard)+',"standard.csv","kmh").rows[0].velo'),92);
+  node('trackman-speed').value='mph';
+  file.files=[{name:'trackman.csv',size:tmRaw.length,text:async()=>tmRaw},{name:'trackman-copy.csv',size:tmRaw.length,text:async()=>tmRaw}];
+  await file.handlers.change({target:file});
+  assert.match(node('import').textContent,/Added 5 usable.+5 identical.+2 TrackMan/);
+  node('type').value='four-seam';node('type').handlers.change();
+  node('athlete').value='rivera, alex';node('athlete').handlers.change();
+  assert.equal(node('history').children[0].children[4].textContent,'2,300 rpm');
+  assert.equal(node('pens').children[0].children[6].textContent,'Effort not logged');
+  node('athlete').value='lee, jordan';node('athlete').handlers.change();
+  assert.equal(node('history').children[0].children[4].textContent,'—');
+  node('metric').value='spin';node('metric').handlers.change();
+  console.log('Passed TrackMan and native import tests covering batch and combined demo import, original trends, effort parsing, invalid input, read-only effort, legacy storage migration, all severity levels, minimum sample, matching and duplicate dates.');
 })().catch(e=>{console.error(e);process.exit(1)});
