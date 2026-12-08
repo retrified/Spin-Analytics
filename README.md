@@ -31,6 +31,23 @@ with at least two baseline dates. A no-grade result is not evidence that
 the session was good or bad. Raw trends remain visible. Velocity flags are
 not injury assessments or judgments of overall pitching quality.
 
+## TrackMan Baseball imports
+
+Upload a pitch-by-pitch CSV exported from TrackMan Baseball without renaming
+its columns. Spin Analytics reads `PitchNo`, `Date`, `Pitcher`, `RelSpeed`,
+and `SpinRate`. Local dates take priority over UTC, and a session or game ID
+keeps same-day outings separate. A meaningful manual pitch tag takes priority
+over an automatic tag. A pitch with missing spin still counts toward velocity.
+
+Before selecting files, choose the TrackMan export's release-speed units.
+The tracker defaults to mph and converts km/h or m/s when selected. Import
+files with different units in separate batches. This choice never changes
+native Spin Analytics CSVs, which use mph. If the CSV has no `effort_pct`,
+trends still work, but effort-based grades are withheld.
+
+Summary PDFs and leaderboards are not pitch-by-pitch CSV exports. See the
+[TrackMan V3 field glossary](https://support.trackmanbaseball.com/hc/en-us/articles/5089413493787-Radar-Glossary-Of-V3-Terms).
+
 ## Development
 
 Run `node test.cjs` from the directory containing the tracker. Tests cover
