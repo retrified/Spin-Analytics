@@ -1,0 +1,52 @@
+SPIN ANALYTICS | PITCHER TRACKER
+Effort and velocity flags
+
+1. Unzip the kit and open Pitcher_Tracker.html in Safari or Chrome.
+2. Import your CSV files. For the video demo, import the combined CSV
+   in the demo folder, then select Four-seam.
+3. Choose a pitcher and scroll to Bullpen effort & severity.
+   Perceived effort is read-only and comes from the CSV's effort_pct
+   column. Record a whole number from 1 to 100 in the source file
+   (e.g., 75 for a controlled pen, 95 for a high-intent pen). If effort
+   is blank or conflicting for that bullpen, the raw trend still shows,
+   but the bullpen gets no severity grade.
+4. The original roster trend still shows the raw first-to-latest change.
+   The bullpen flag is separate and compares like with like.
+
+HOW THE FLAG WORKS
+• Compare the same athlete and selected pitch type. Use the median of
+  up to three earlier outings on distinct dates with effort within
+  10 percentage points of the current outing.
+• It takes two matching prior dates and at least five usable pitches
+  per outing (including this outing) before a flag is shown.
+• Mild = 0.5 to <1 mph below baseline; Notable = 1 to <2; High = 2 or
+  more. A drop under 0.5 mph gets No flag. These are configurable ideas
+  in the source, not evidence that a pitcher regressed or is injured.
+• A low-intent bullpen with too few matching dates shows Need 2
+  similar-effort dates, not a severity label. There is no linear
+  "velo at 100%" extrapolation from perceived effort.
+• The dashboard grades velocity only. It doesn't grade command, pitch
+  shape, workload or overall bullpen quality.
+
+CSV OPTIONS
+Use athlete,date,pitch,velocity,spin,pitch_type,session,effort_pct.
+Old files still work. A single-athlete filename can supply name and date:
+Athlete Name__YYYY-MM-DD.csv. The optional effort_pct column can be 95
+or 95%; leave it blank when unknown. Give each bullpen one consistent
+effort. Use separate session IDs when pitch numbers restart on the same
+date. Without a session ID, pitches for the same athlete/date are treated
+as one bullpen. The daily chart still pools same-day sessions.
+To correct effort, edit the original CSV, use Clear roster, then re-import
+all source CSVs. Clearing the roster never changes the source files.
+Toggle Remember to save the imported roster in this browser when local
+storage is available. Prior manual effort overrides no longer apply.
+Data is never sent to a server.
+
+VIDEO DEMO
+Import demo/Spin_Analytics_10_Athletes_100_Bullpens.csv and select Four-seam.
+• Jack Holloway: 88.5 mph at 94% effort vs a 91.1 mph similar-effort
+  baseline, marked High.
+• Tyler Brooks: 87.9 mph at 72% effort. Not enough earlier comparable
+  sessions, so the raw velocity shows but no severity grade is given.
+• Show the effort_pct column in the source CSV. No typing in the report.
+• The separate files in samples/ show how batch imports work.

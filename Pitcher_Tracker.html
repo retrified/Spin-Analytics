@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Spin Analytics | Pitcher Tracker</title>
+<style>
+:root{color-scheme:dark;--bg:#111e24;--panel:#192b32;--line:#3d555d;--ink:#edf5f4;--muted:#bdd0d2;--green:#c2f39e;--red:#ffb3a3;--gold:#ffdb9b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{width:min(1060px,calc(100% - 32px));margin:auto;padding:30px 0}h1{margin:4px 0;font-size:clamp(34px,8vw,67px);line-height:1.01;letter-spacing:-.05em}h2{margin:0 0 8px;font-size:22px}p{margin:6px 0 10px}.eyebrow{text-transform:uppercase;letter-spacing:.14em;font-size:13px;color:var(--green);font-weight:800}.muted,small{color:var(--muted)}section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin-top:14px}
+button,select,input::file-selector-button{font:inherit;background:#243b42;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 10px;cursor:pointer}button.primary,input::file-selector-button{background:var(--green);color:#15270f;font-weight:750}a{color:var(--green)}:focus-visible{outline:2px solid white;outline-offset:2px}.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:left;border-bottom:1px solid var(--line);padding:7px 10px}td:first-child,th:first-child{padding-left:0}th{color:var(--muted)}.up{color:var(--green)}.down{color:var(--red)}.warn{color:var(--gold)}.notable{color:#ffc28c;font-weight:700}.high{color:var(--red);font-weight:800}.severity{white-space:normal;min-width:180px}svg{width:100%;height:auto;max-height:210px;display:block;margin:8px 0;color:var(--green)}summary{cursor:pointer}ul{padding-left:22px}code{overflow-wrap:anywhere}@media(max-width:560px){section{padding:12px}main{padding-top:18px}.bar label{max-width:100%}input[type=file]{width:100%}}
+</style></head>
+<body><main>
+<header><div class="eyebrow">Spin Analytics / roster dashboard</div><h1>Pitcher Tracker</h1><p class="muted">Compare bullpen velocity and spin across dates. Files are read on this device; nothing is sent to a server.</p></header>
+<section><h2>1. Import sessions</h2><div class="bar"><label for="files">Choose one or more CSVs</label><input id="files" type="file" multiple accept=".csv,text/csv"><button id="sample" type="button">Show sample roster</button><button id="real" type="button" hidden>Back to my roster</button></div>
+<p class="muted">Use <code>athlete,date,pitch,velocity,spin</code> in the CSV, or name a single-athlete file <code>Athlete Name__YYYY-MM-DD.csv</code> and keep the old <code>pitch,velocity,spin</code> header. Optional: <code>pitch_type,session,effort_pct</code>.</p>
+<div class="bar"><label><input id="remember" type="checkbox"> Remember real roster in this browser</label><button id="clear" type="button">Clear real roster…</button><a href="Single_Session.html">Single-session recap</a><a href="templates/bullpen.csv" download>Download CSV template</a></div>
+<p id="import" role="status" class="muted">No files imported.</p><details id="issues"><summary id="issueCount">Import notes</summary><ul id="issueList"></ul></details></section>
+<section><h2>2. Compare pitchers</h2><div class="bar"><label>Pitch type <select id="type"></select></label><span id="mode" class="muted"></span></div><div class="scroll"><table><thead><tr><th>Pitcher</th><th>Dates</th><th>First avg</th><th>Latest avg</th><th>Velo change</th><th>Spin change</th><th>Raw trend</th><th>Latest effort</th><th>Latest bullpen flag</th></tr></thead><tbody id="roster"></tbody></table></div>
+<p class="muted">Velo up or down means the latest daily average differs from the first by at least 0.5 mph. Compare the same pitch type and similar workloads. Spin isn’t graded, and velo alone doesn’t establish overall improvement.</p></section>
+<section><h2>3. See a pitcher’s history</h2><div class="bar"><label>Pitcher <select id="athlete"></select></label><label>Plot <select id="metric"><option value="velo">Average velocity</option><option value="spin">Average spin</option></select></label></div>
+<p id="detail" class="muted"></p><svg id="chart" viewBox="0 0 620 176" role="img" aria-label="Average by session date"></svg>
+<div class="scroll"><table><thead><tr><th>Date</th><th>Usable pitches</th><th>Avg velo</th><th>Peak velo</th><th>Avg spin</th><th>Velo vs previous date</th></tr></thead><tbody id="history"></tbody></table></div></section>
+<section><h2>4. Bullpen effort &amp; severity</h2>
+<p class="muted">Perceived effort is read from the CSV’s <code>effort_pct</code> column. Select one pitch type to see velocity flags. If effort is missing or conflicting, the velocity trend still appears but the bullpen isn’t graded.</p>
+<div class="scroll"><table><thead><tr><th>Date / session</th><th>Usable pitches</th><th>Average velo</th><th>Perceived effort (CSV)</th><th>Similar-effort baseline</th><th>Velo vs baseline</th><th>Velocity flag</th></tr></thead><tbody id="pens"></tbody></table></div>
+<p class="muted">Baseline: median of up to three earlier outings on distinct dates, within 10 effort percentage points, with at least five usable pitches each. A flag needs two baseline dates and five usable pitches in the current bullpen.</p>
+<small>Drop thresholds: mild ≥0.5 mph, notable ≥1.0 mph, high ≥2.0 mph. These are review flags, not coaching, health, or talent grades.</small></section>
+</main><script>
+const KEY='spin-analytics-pitcher-tracker-v2';
+const HEADER='athlete,date,pitch,velocity,spin,pitch_type,session,effort_pct';
+const UNTAGGED='__untagged__';
+const SAMPLE=[
+['Alex Rivera','2027-01-05',[[88,2180],[89,2240],[90,2280]]],['Alex Rivera','2027-01-12',[[89,2240],[90,2290],[91,2330]]],['Alex Rivera','2027-01-19',[[90,2290],[91,2340],[92,2390]]],
+['Jordan Lee','2027-01-05',[[91,2340],[92,2350],[93,2360]]],['Jordan Lee','2027-01-12',[[90,2310],[91,2340],[92,2360]]],['Jordan Lee','2027-01-19',[[89.5,2300],[90.5,2330],[91.5,2360]]],
+['Casey Brooks','2027-01-19',[[87,2150],[88,2190],[89,2220]]]
+];
+function norm(x){return x.trim().replace(/\s+/g,' ').toLowerCase()}
+function csv(raw){
+  const out=[]; let row=[],field='',state=0;
+  const end=()=>{row.push(field);out.push(row);row=[];field='';state=0};
+  for(let i=0;i<raw.length;i++){
+    const c=raw[i];if(state===1){if(c==='"'&&raw[i+1]==='"'){field+='"';i++}else if(c==='"'){state=2}else{field+=c}continue}
+    if(c===','){row.push(field);field='';state=0}
+    else if(c==='\r'||c==='\n'){if(c==='\r'&&raw[i+1]==='\n')i++;end()}
+    else if(c==='"'&&state===0&&field.trim()===''){field='';state=1}
+    else if(state===2&&/\s/.test(c)){}
+    else if(state===2||c==='"'){throw Error('Malformed CSV quoting.')}
+    else field+=c;
+  }
+  if(state===1)throw Error('Unclosed quoted field.');
+  if(row.length||field||state===2)end();return out;
+}
+const dateOK=s=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+function parseFile(raw,name){
+  const parsed=csv(raw.replace(/^\uFEFF/,''));
+  while(parsed.length && !parsed[0].some(x=>x.trim()))parsed.shift();
+  if(!parsed.length)throw Error('Empty file.');
+  const head=parsed.shift().map(h=>h.trim().toLowerCase().replace(/[ -]+/g,'_'));
+  const aliases={athlete:['athlete','athlete_name','pitcher','pitcher_name'],date:['date','session_date'],pitch:['pitch','pitch_number','pitch_no'],velocity:['velocity','velocity_mph','release_speed','relspeed','rel_speed'],spin:['spin','spin_rate','spin_rpm','spinrate'],type:['pitch_type','tagged_pitch_type','taggedpitchtype','auto_pitch_type','autopitchtype'],session:['session','session_id'],effort:['effort_pct','effort_percent','perceived_effort_pct','perceived_effort','effort']};
+  const idx=Object.fromEntries(Object.entries(aliases).map(([key,arr])=>[key,head.findIndex(x=>arr.includes(x))]));
+  if(['pitch','velocity','spin'].some(k=>idx[k]<0))throw Error('Missing a pitch, velocity or spin column.');
+  const f=name.match(/^(.+?)__(\d{4}-\d{2}-\d{2})\.csv$/i);
+  if((idx.athlete<0||idx.date<0)&&!f)throw Error('Include athlete and date columns, or use Athlete Name__YYYY-MM-DD.csv.');
+  const rows=[],flags=[];
+  const dec=s=>/^\d+(?:\.\d+)?$/.test(s)?Number(s):NaN;
+  parsed.forEach((p,i)=>{
+    if(!p.some(x=>x.trim()))return;
+    const get=k=>(p[idx[k]]??'').trim();
+    const label=name+' · record '+(i+2);
+    if(p.length!==head.length){flags.push(label+': wrong number of fields.');return}
+    const athlete=(get('athlete')||f?.[1]||'').replace(/\s+/g,' '), date=get('date')||f?.[2]||'';
+    const pitch=dec(get('pitch')), velo=dec(get('velocity')), spin=dec(get('spin'));
+    const missing=['pitch','velocity','spin'].filter(k=>!get(k));
+    if(!athlete||!dateOK(date)){flags.push(label+': missing athlete or invalid date (use YYYY-MM-DD).');return}
+    if(missing.length){flags.push(label+': missing '+missing.join(', ')+'.');return}
+    if(!Number.isSafeInteger(pitch)||pitch<1||!Number.isFinite(velo)||velo<=0||!Number.isFinite(spin)||spin<=0){
+      flags.push(label+': pitch, velocity and spin must be positive numbers; pitch must be an integer.');return
+    }
+    const effortText=get('effort'), effort=effortText?dec(effortText.replace(/%$/,'').trim()):null;
+    const effortOK=effort===null||(Number.isInteger(effort)&&effort>=1&&effort<=100);
+    if(!effortOK)flags.push(label+': effort must be a whole number from 1 to 100; pitch kept without this effort.');
+    rows.push({athlete,date,pitch,velo,spin,type:get('type'),session:get('session'),effort:effortOK?effort:null});
+  });
+  return {rows,flags};
+}
+const pitchKey=r=>JSON.stringify([norm(r.athlete),r.date,norm(r.session),r.pitch]);
+function merge(existing,incoming){
+  const map=new Map(existing.map(r=>[pitchKey(r),r])),flags=[];let count=0,duplicates=0;
+  for(const r of incoming){const k=pitchKey(r),old=map.get(k);
+    if(!old){map.set(k,r);count++}
+    else if(old.velo===r.velo&&old.spin===r.spin&&norm(old.type)===norm(r.type)){
+      duplicates++;
+      const values=[...new Set([...(old.effortValues??[old.effort]),...(r.effortValues??[r.effort])].filter(v=>v!=null))];
+      if(values.length&&JSON.stringify(values)!==JSON.stringify(old.effortValues??[old.effort]))map.set(k,{...old,effortValues:values});
+    }
+    else flags.push(r.athlete+' '+r.date+', pitch '+r.pitch+': conflicting duplicate. Kept the first; add distinct session IDs if these are separate bullpens.');
+  }
+  return {rows:[...map.values()],count,duplicates,flags};
+}
+const typeMatch=(r,type)=>!type||(type===UNTAGGED?!norm(r.type):norm(r.type)===type);
+function stats(rows,type=''){
+  const roster=new Map();
+  for(const r of rows){if(!typeMatch(r,type))continue;
+    const key=norm(r.athlete);
+    if(!roster.has(key))roster.set(key,{key,name:r.athlete,dates:new Map()});
+    const player=roster.get(key), a=player.dates.get(r.date)||{date:r.date,n:0,velo:0,spin:0,max:0};
+    a.n++;a.velo+=r.velo;a.spin+=r.spin;a.max=Math.max(a.max,r.velo);player.dates.set(r.date,a);
+  }
+  return [...roster.values()].map(p=>{
+    const days=[...p.dates.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(d=>({...d,velo:d.velo/d.n,spin:d.spin/d.n}));
+    const first=days[0],last=days.at(-1),delta=days.length>=2?last.velo-first.velo:null, spinDelta=days.length>=2?last.spin-first.spin:null;
+    const signal=delta===null?'Need another date':delta>=0.5-1e-9?'Velo up':delta<=-0.5+1e-9?'Velo down':'Velo steady';
+    return {key:p.key,name:p.name,days,delta,spinDelta,signal};
+  }).sort((a,b)=>(b.delta??-Infinity)-(a.delta??-Infinity)||a.name.localeCompare(b.name));
+}
+function demoRows(){
+  const effort=[90,91,92,92,93,73,89,93];
+  const ex=[...SAMPLE,['Jordan Lee','2027-01-26',[[88,2280],[89,2320],[90,2360]]]];
+  return ex.flatMap(([athlete,date,pitches],j)=>[...pitches,...pitches].map(([velo,spin],i)=>({athlete,date,pitch:i+1,velo:velo+(i<3?-.1:.1),spin,type:'Four-seam',session:'',effort:effort[j]})));
+}
+const penKey=r=>JSON.stringify([norm(r.athlete),r.date,norm(r.session)]);
+function penStats(rows,type){
+  const groups=new Map(),byAthlete=new Map();
+  for(const r of rows){
+    const k=penKey(r), s=groups.get(k)??{key:k,athlete:norm(r.athlete),date:r.date,session:r.session,n:0,velo:0,efforts:new Set()};
+    for(const v of r.effortValues??[r.effort])if(Number.isInteger(v)&&v>=1&&v<=100)s.efforts.add(v);
+    if(typeMatch(r,type)){s.n++;s.velo+=r.velo}
+    groups.set(k,s);
+  }
+  for(const s of groups.values()){
+    if(!s.n)continue;
+    s.velo/=s.n;
+    s.effort=s.efforts.size===1?[...s.efforts][0]:null;
+    s.conflict=s.efforts.size>1;
+    if(!byAthlete.has(s.athlete))byAthlete.set(s.athlete,[]);
+    byAthlete.get(s.athlete).push(s);
+  }
+  for(const sessions of byAthlete.values()){
+    sessions.sort((a,b)=>a.date.localeCompare(b.date)||a.session.localeCompare(b.session));
+    for(const [i,s] of sessions.entries()){
+      const no=label=>{s.flag=label;s.level='muted';s.baseline=null;s.delta=null;s.baselineCount=0};
+      if(!type){no('Select one pitch type');continue}
+      if(s.conflict){no('Conflicting effort entries');continue}
+      if(s.effort==null){no('Effort not logged');continue}
+      if(s.n<5){no('Fewer than 5 usable pitches');continue}
+      const matching=new Map();
+      for(const earlier of sessions.slice(0,i).reverse()){
+        if(earlier.date>=s.date||matching.has(earlier.date)||earlier.n<5||earlier.effort==null||Math.abs(earlier.effort-s.effort)>10)continue;
+        matching.set(earlier.date,earlier);
+        if(matching.size===3)break;
+      }
+      const values=[...matching.values()].map(x=>x.velo).sort((a,b)=>a-b);
+      if(values.length<2){no('Need 2 similar-effort dates');continue}
+      const m=Math.floor(values.length/2);
+      s.baseline=values.length%2?values[m]:(values[m-1]+values[m])/2;
+      s.baselineCount=values.length;
+      s.delta=s.velo-s.baseline;
+      const drop=-s.delta,t=1e-9;
+      [s.flag,s.level]=drop>=2-t?['High','high']:drop>=1-t?['Notable','notable']:drop>=.5-t?['Mild','warn']:['No flag','up'];
+    }
+  }
+  return byAthlete;
+}
+const $=id=>document.getElementById(id);
+let realRows=[],showSample=false,notes=[],message='No files imported.',pending=false;
+try{const saved=localStorage.getItem(KEY);if(saved){const v=JSON.parse(saved);realRows=Array.isArray(v)?v:v.rows;$('remember').checked=true;message='Saved roster loaded. '+realRows.length+' usable pitches.'}}catch{message='Local saving is unavailable. You can still re-import your source files.'}
+function persist(){
+  try{if($('remember').checked)localStorage.setItem(KEY,JSON.stringify({rows:realRows}));else localStorage.removeItem(KEY)}
+  catch{message+=' Local saving failed in this browser; keep and re-import your CSVs.';$('remember').checked=false}
+}
+function create(tag,text='',cls=''){const el=document.createElement(tag);el.textContent=text;if(cls)el.className=cls;return el}
+function opts(id,items){const select=$(id),was=select.value;select.replaceChildren(...items.map(([v,t])=>{const o=create('option',t);o.value=v;return o}));if(items.some(x=>x[0]===was))select.value=was}
+const mph=v=>v==null?'—':v.toFixed(1)+' mph', rpm=v=>v==null?'—':Math.round(v).toLocaleString('en-US')+' rpm';
+const signed=(v,fmt)=>v==null?'—':(v>0?'+':'')+fmt(v);
+function tableRow(row,cells){for(const x of cells)row.append(Array.isArray(x)?create('td',x[0],x[1]):create('td',String(x)))}
+function plot(days,metric){
+  const svg=$('chart');svg.replaceChildren();if(!days.length)return;
+  svg.setAttribute('aria-label',(metric==='velo'?'Average velocity':'Average spin')+' by date; values are also in the table.');
+  const stamp=d=>Date.parse(d.date), base=stamp(days[0]), span=stamp(days.at(-1))-base, vals=days.map(d=>d[metric]), lo=Math.min(...vals),hi=Math.max(...vals);
+  const pad=metric==='velo'?Math.max(1,(hi-lo)*.22):Math.max(50,(hi-lo)*.22), bottom=lo-pad,top=hi+pad;
+  const x=d=>span?76+(stamp(d)-base)*499/span:326;
+  const y=v=>139-(v-bottom)*116/(top-bottom);
+  function node(tag,attrs,txt){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(txt)n.textContent=txt;svg.append(n);return n}
+  for(const v of [bottom,(bottom+top)/2,top]){
+    node('line',{x1:76,x2:575,y1:y(v),y2:y(v),stroke:'#527078','stroke-opacity':'.55'});
+    node('text',{x:69,y:y(v)+4,'text-anchor':'end',fill:'#bdd0d2','font-size':12},metric==='velo'?v.toFixed(1):Math.round(v).toLocaleString('en-US'));
+  }
+  node('polyline',{points:days.map(d=>x(d)+','+y(d[metric])).join(' '),fill:'none',stroke:'currentColor','stroke-width':3,'stroke-linejoin':'round'});
+  days.forEach(d=>{const dot=node('circle',{cx:x(d),cy:y(d[metric]),r:5,fill:'currentColor'});const title=document.createElementNS('http://www.w3.org/2000/svg','title');title.textContent=d.date+': '+(metric==='velo'?mph(d.velo):rpm(d.spin));dot.append(title)});
+  const ends=span?[days[0],days.at(-1)]:[days[0]];
+  ends.forEach(d=>node('text',{x:x(d),y:161,'text-anchor':'middle',fill:'#bdd0d2','font-size':12},d.date));
+}
+function render(){
+  const rows=showSample?demoRows():realRows;
+  $('real').hidden=!showSample;
+  $('mode').textContent=showSample?'Synthetic sample roster':realRows.length?'Your imported roster':'No roster loaded';
+  const types=new Map();for(const r of rows)if(r.type)types.set(norm(r.type),r.type);
+  const typeItems=[['','All pitch types'],...[...types].sort((a,b)=>a[1].localeCompare(b[1]))];
+  if(rows.some(r=>!r.type))typeItems.push([UNTAGGED,'Untagged (only compare if same pitch type)']);
+  opts('type',typeItems);
+  const type=$('type').value, pens=penStats(rows,type);
+  const roster=stats(rows,type);
+  opts('athlete',roster.length?roster.map(p=>[p.key,p.name]):[['','No pitcher']]);
+  const trs=roster.map(p=>{const tr=create('tr');const cls=p.signal==='Velo up'?'up':p.signal==='Velo down'?'down':'muted';const last=pens.get(p.key)?.at(-1);tableRow(tr,[p.name,p.days.length,mph(p.days[0].velo),mph(p.days.at(-1).velo),[signed(p.delta,mph),cls],signed(p.spinDelta,rpm),[p.signal,cls],last?.effort==null?'—':last.effort+'%',[last?.flag??'—',(last?.level??'muted')+' severity']]);return tr});
+  $('roster').replaceChildren(...trs);
+  const p=roster.find(x=>x.key===$('athlete').value);
+  const days=p?.days??[];
+  $('detail').textContent=p?p.name+' · '+days.length+' date'+(days.length===1?'':'s')+' · '+days.reduce((a,d)=>a+d.n,0)+' usable pitches':'Import CSVs or load the sample roster to start.';
+  $('history').replaceChildren(...days.map((d,i)=>{const tr=create('tr');tableRow(tr,[d.date,d.n,mph(d.velo),mph(d.max),rpm(d.spin),signed(i?d.velo-days[i-1].velo:null,mph)]);return tr}));
+  plot(days,$('metric').value);
+  $('pens').replaceChildren(...(pens.get(p?.key)??[]).slice().reverse().map(s=>{
+    const tr=create('tr');
+    const effort=s.conflict?['Conflicting values','warn']:s.effort==null?['Not logged','muted']:s.effort+'%';
+    tableRow(tr,[s.date+(s.session?' / '+s.session:''),s.n,mph(s.velo),effort]);
+    tableRow(tr,[s.baseline==null?'—':mph(s.baseline)+' ('+s.baselineCount+' dates)',signed(s.delta,mph),[s.flag,s.level+' severity']]);return tr;
+  }));
+  $('import').textContent=message;
+  $('issues').hidden=!notes.length;
+  $('issueCount').textContent=notes.length+' import note'+(notes.length===1?'':'s');
+  $('issueList').replaceChildren(...notes.slice(0,40).map(n=>create('li',n,'warn')));
+  if(notes.length>40)$('issueList').append(create('li','Showing the first 40 notes.'));
+}
+$('files').addEventListener('change',async e=>{
+  const files=[...e.target.files];if(!files.length||pending)return;
+  pending=true;$('files').disabled=true;showSample=false;notes=[];
+  let count=0,dupes=0;
+  for(const f of files){
+    try{if(f.size>10*1024*1024)throw Error('Over 10 MB. Split this file before importing.');
+      const p=parseFile(await f.text(),f.name),m=merge(realRows,p.rows);
+      realRows=m.rows;count+=m.count;dupes+=m.duplicates;notes.push(...p.flags,...m.flags);
+    }catch(err){notes.push(f.name+': '+err.message)}
+  }
+  message='Added '+count+' usable pitches from '+files.length+' file(s). '+dupes+' identical duplicates skipped. '+notes.length+' note(s).';
+  e.target.value='';$('files').disabled=false;pending=false;persist();render();
+});
+$('sample').addEventListener('click',()=>{showSample=true;render()});
+$('real').addEventListener('click',()=>{showSample=false;render()});
+$('type').addEventListener('change',render);$('athlete').addEventListener('change',render);$('metric').addEventListener('change',render);
+$('remember').addEventListener('change',()=>{message=$('remember').checked?'Saving the real roster in this browser.':'Local saving turned off. Original CSVs are unchanged.';persist();render()});
+$('clear').addEventListener('click',()=>{if(pending||!confirm('Clear the real roster from this tool? Original CSVs are unchanged.'))return;realRows=[];notes=[];message='Real roster cleared.';persist();render()});
+render();
+</script></body></html>

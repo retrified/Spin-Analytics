@@ -1,0 +1,39 @@
+# Spin Analytics
+
+Spin Analytics is a local-first bullpen tracker for pitchers and coaches. It
+compares velocity and spin across sessions and shows which velocity drops merit
+a closer look.
+
+## Quick start
+
+1. Download the files together and open `Pitcher_Tracker.html` in your browser.
+2. Select the synthetic CSV in `demo/` or upload your own session CSVs.
+3. Select **Four-seam** and choose **Jack Holloway** to see how the tracker
+   flags a 2.6 mph drop at similar effort. Compare **Tyler Brooks**, whose latest
+   outing is ungraded because there are too few similar-effort outings.
+
+No account or server is needed. The app processes CSVs in your browser.
+Only enable **Remember real roster** on a trusted device. Keep the original CSVs.
+
+## CSV format
+
+Use the [blank template](templates/bullpen.csv), or see the examples in
+`samples/`. Each row is a pitch. Use YYYY-MM-DD dates, mph, RPM, and a
+unique pitch number within each session. Mark perceived effort with a whole
+number from 1 to 100 in `effort_pct`; leave it empty if unknown. Use
+consistent effort within each bullpen. To correct previously imported
+records, clear the roster and re-import your corrected source files.
+
+A severity flag compares the same pitcher and pitch type against the median
+of up to three prior dates within 10 effort percentage points. The current
+session and each baseline session must contain at least five usable pitches,
+with at least two baseline dates. A no-grade result is not evidence that
+the session was good or bad. Raw trends remain visible. Velocity flags are
+not injury assessments or judgments of overall pitching quality.
+
+## Development
+
+Run `node test.cjs` from the directory containing the tracker. Tests cover
+CSV imports, duplicate records, historical comparisons, and severity flags.
+Use only synthetic data in this public repository. Keep the legacy Python
+program until the new tracker has a verified release and migration plan.

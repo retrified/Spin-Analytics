@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spin Analytics · Bullpen Recap</title>
+<style>
+:root{color-scheme:dark;--bg:#101c22;--panel:#17282e;--line:#355158;--ink:#edf7f2;--muted:#b7d0ca;--accent:#bcf48d;--warn:#ffcf86}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{width:min(1040px,calc(100% - 36px));margin:auto;padding:36px 0}header{margin-bottom:22px}h1{font-size:clamp(38px,7vw,72px);line-height:1;letter-spacing:-.055em;margin:4px 0 12px}h2{margin:0 0 8px;font-size:22px}
+p{margin:0 0 12px}.tag{color:var(--accent);text-transform:uppercase;letter-spacing:.15em;font-size:13px;font-weight:750}.muted,small{color:var(--muted)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}.wide{grid-column:1/-1}
+textarea{resize:vertical;width:100%;min-height:160px;font:16px/1.55 ui-monospace,monospace;background:#101c22;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px}
+button{font:inherit;font-weight:750;padding:9px 13px;border-radius:8px;border:1px solid var(--line);background:#243940;color:var(--ink);cursor:pointer;margin:9px 4px 0 0}button.primary{background:var(--accent);color:#13270e;border-color:transparent}:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}.cards div{border:1px solid var(--line);border-radius:9px;padding:10px}.cards strong{display:block;font-size:clamp(18px,3vw,29px);color:var(--accent);white-space:nowrap}.warn{color:var(--warn)}ul{margin:2px 0 0;padding-left:22px}label{display:block;margin-bottom:6px}code{font-family:ui-monospace,monospace}
+@media(max-width:680px){main{padding-top:22px}.grid{grid-template-columns:1fr}.panel{padding:15px}.cards div{padding:7px}}
+</style></head><body><main>
+<header><div class="tag">Spin Analytics / synthetic demo</div><h1>Bullpen recap</h1><p class="muted">Catch incomplete pitch rows before turning numbers into a coach-readable report.</p></header>
+<div class="grid">
+<section class="panel"><h2>01 · Pitch data</h2><label class="muted" for="csv">Edit this sample CSV. Keep the header and use one pitch per row.</label>
+<textarea id="csv" spellcheck="false"></textarea><div><button class="primary" id="run">Analyze session</button><button id="reset">Load sample</button></div></section>
+<section class="panel" aria-live="polite"><h2>02 · Session report</h2><p id="counts" class="muted">Ready to analyze.</p>
+<div class="cards"><div><small>Avg velocity</small><strong id="velo">—</strong></div><div><small>Avg spin</small><strong id="spin">—</strong></div><div><small>First → last</small><strong id="delta">—</strong></div></div>
+<p id="recap">Click Analyze session to generate a recap.</p><small>Averages use complete rows only. First-to-last compares file order, not a fitted trend.</small></section>
+<section class="panel wide"><h2>03 · Data checks</h2><ul id="flags"><li>Analysis hasn’t run yet.</li></ul></section>
+</div></main>
+<script>
+const SAMPLE = 'pitch,velocity,spin\n1,89,2200\n2,91,2400\n3,92,\n4,90,2300\n5,90,2300';
+function analyzeCSV(raw) {
+  const lines = raw.replace(/^\uFEFF/, '').split(/\r?\n/);
+  if (lines.shift().trim().toLowerCase().split(',').map(x=>x.trim()).join(',') !== 'pitch,velocity,spin') {
+    return {rows: [], flags: [], error: 'Use the header pitch,velocity,spin.'};
+  }
+  const rows = [], flags = [], seen = new Set();
+  lines.forEach((line, index) => {
+    if (!line.trim()) return;
+    const cells = line.split(',').map(x=>x.trim());
+    const label = 'CSV line ' + (index + 2);
+    if (cells.length !== 3) { flags.push(label + ': expected three fields.'); return; }
+    const fields = ['pitch number', 'velocity', 'spin'];
+    const missing = fields.filter((_,i)=>!cells[i]);
+    if (missing.length) { flags.push(label + ': missing ' + missing.join(' and ') + '.'); return; }
+    const numeric = cells.map(x=>/^\d+(?:\.\d+)?$/.test(x) ? Number(x) : NaN);
+    const [pitch,velocity,spin] = numeric;
+    if (!Number.isSafeInteger(pitch) || pitch < 1 || !Number.isFinite(velocity) || velocity <= 0 || !Number.isFinite(spin) || spin <= 0) {
+      flags.push(label + ': enter a positive pitch number, velocity and spin.'); return;
+    }
+    if (seen.has(pitch)) { flags.push(label + ': duplicate pitch number ' + pitch + '.'); return; }
+    seen.add(pitch); rows.push({pitch,velocity,spin});
+  });
+  if (!rows.length) return {rows, flags};
+  const mean = key => rows.reduce((sum,row)=>sum+row[key],0)/rows.length;
+  return {rows, flags, velocity:mean('velocity'), spin:mean('spin'),
+          delta:rows.length > 1 ? rows.at(-1).velocity - rows[0].velocity : null};
+}
+const $ = id => document.getElementById(id);
+const rpm = n=>Math.round(n).toLocaleString('en-US') + ' rpm';
+const mph = n=>n.toFixed(1) + ' mph';
+function render(result) {
+  const {rows,flags,error,velocity,spin,delta}=result;
+  $('counts').textContent=error || rows.length+' usable · '+flags.length+' flagged';
+  $('velo').textContent=rows.length ? mph(velocity) : '—';
+  $('spin').textContent=rows.length ? rpm(spin) : '—';
+  const deltaText=delta==null ? '—' : (delta>0?'+':'')+mph(delta);
+  $('delta').textContent=deltaText;
+  const note=delta==null ? ' Add a second usable pitch for a comparison.' : delta===0 ? ' First and last usable pitches had the same velocity.' : ' The last usable pitch was '+mph(Math.abs(delta))+(delta>0?' faster':' slower')+' than the first.';
+  $('recap').textContent=rows.length ? 'This session averaged '+mph(velocity)+' and '+rpm(spin)+'.'+note : 'No usable pitches to summarize.';
+  $('flags').replaceChildren(...(error?[error]:flags.length?flags:['No incomplete or invalid rows.']).map(message=>{
+    const li = document.createElement('li'); li.textContent=message;
+    if(error||flags.length) li.className='warn';
+    return li;
+  }));
+}
+$('csv').value=SAMPLE;
+$('run').addEventListener('click',()=>render(analyzeCSV($('csv').value)));
+$('reset').addEventListener('click',()=>{ $('csv').value=SAMPLE; render(analyzeCSV(SAMPLE)); });
+</script></body></html>

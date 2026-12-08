@@ -1,0 +1,51 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync('Pitcher_Tracker.html','utf8').match(/<script>([\s\S]+)<\/script>/)[1];
+const st=new Map(),nodes=new Map();
+const legacyKey=src.match(/KEY='([^']+)'/)[1];
+st.set(legacyKey,JSON.stringify({rows:[],effortOverrides:{legacy:72}}));
+function el(){return {value:'',textContent:'',handlers:{},children:[],append(n){this.children.push(n)},replaceChildren(...n){this.children=n;if(n[0]?.value!==undefined)this.value=n[0].value},setAttribute(){},addEventListener(k,v){this.handlers[k]=v}}}
+const node=id=>{if(!nodes.has(id))nodes.set(id,el());return nodes.get(id)};
+const ctx=vm.createContext({document:{getElementById:node,createElement:el,createElementNS:el},localStorage:{getItem:k=>st.get(k),setItem:(k,v)=>st.set(k,v),removeItem:k=>st.delete(k)}});
+vm.runInContext(src,ctx);
+const run=c=>vm.runInContext(c,ctx);
+const files=fs.readdirSync('samples').map(name=>({name,size:3000,text:async()=>fs.readFileSync('samples/'+name,'utf8')}));
+function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
+(async()=>{
+  const file=node('files');file.files=files;await file.handlers.change({target:file});
+  assert.match(node('import').textContent,/Added 220 usable.+10 file/);
+  assert.match(node('issueList').children[0].textContent,/missing spin/);
+  assert.deepEqual(report("stats(realRows,'four-seam').map(p=>p.delta)"),[2,-1.5]);
+  assert.equal(run("penStats(realRows,'').get('jordan lee').at(-1).flag"),'Select one pitch type');
+  assert.deepEqual(report("penStats(realRows,'four-seam').get('jordan lee').map(s=>[s.effort,s.flag])"),[[93,'Need 2 similar-effort dates'],[92,'Need 2 similar-effort dates'],[73,'Need 2 similar-effort dates'],[91,'Mild'],[93,'Mild']]);
+  assert.equal(run("penStats(demoRows(),'four-seam').get('jordan lee').at(-1).flag"),'High');
+  assert.ok(Math.abs(run("penStats(demoRows(),'four-seam').get('jordan lee').at(-1).baseline")-91.5)<1e-9);
+  run("const pack=(date,velo,effort,n=6,session='')=>Array.from({length:n},(_,i)=>({athlete:'One',date,velo,effort,pitch:i+1,spin:2400,type:'Four-seam',session})); const base=[...pack('2027-01-01',92,95),...pack('2027-01-02',92,90)];");
+  for(const [v,e,n,flag] of [[91.8,95,6,'No flag'],[91.5,95,6,'Mild'],[91,95,6,'Notable'],[90,95,6,'High'],[90,75,6,'Need 2 similar-effort dates'],[90,null,6,'Effort not logged'],[90,95,4,'Fewer than 5 usable pitches']]){
+    assert.equal(run(`penStats([...base,...pack('2027-01-03',${v},${e},${n})],'four-seam').get('one').at(-1).flag`),flag);
+  }
+  assert.equal(run("penStats([...pack('2027-01-01',92,90,6,'AM'),...pack('2027-01-01',92,90,6,'PM'),...pack('2027-01-03',90,90)],'four-seam').get('one').at(-1).flag"),'Need 2 similar-effort dates');
+  const conflict=run("penStats([...base,...pack('2027-01-03',90,95),{...pack('2027-01-03',90,80)[0],pitch:7}],'four-seam').get('one').at(-1).flag");
+  assert.equal(conflict,'Conflicting effort entries');
+  assert.equal(run("parseFile('pitch,velocity,spin,effort_pct\\n1,92,2200,101','A__2027-01-05.csv').rows[0].effort"),null);
+  assert.equal(run("parseFile('pitch,velocity,spin,effort_pct\\n1,92,2200,95%','A__2027-01-05.csv').rows[0].effort"),95);
+  node('type').value='four-seam';node('type').handlers.change();node('athlete').value='jordan lee';node('athlete').handlers.change();
+  node('remember').checked=true;node('remember').handlers.change();
+  const cell=node('pens').children[0].children[3];
+  assert.equal(cell.textContent,'93%');
+  assert.equal(cell.children.length,0);
+  assert.equal(node('pens').children[0].children[6].textContent,'Mild');
+  assert.equal(Object.hasOwn(JSON.parse([...st.values()][0]),'effortOverrides'),false);
+  file.files=files;await file.handlers.change({target:file});assert.match(node('import').textContent,/Added 0 usable.+220 identical/);
+  const demo=fs.readdirSync('demo')[0];
+  const raw=fs.readFileSync('demo/'+demo,'utf8');
+  file.files=[{name:demo,size:raw.length,text:async()=>raw}];await file.handlers.change({target:file});
+  assert.match(node('import').textContent,/Added 2200 usable.+0 note/);
+  node('athlete').value='jack holloway';node('athlete').handlers.change();
+  assert.deepEqual(node('pens').children[0].children.slice(2).map(c=>c.textContent),['88.5 mph','94%','91.1 mph (3 dates)','-2.6 mph','High']);
+  node('athlete').value='tyler brooks';node('athlete').handlers.change();
+  assert.deepEqual(node('pens').children[0].children.slice(2).map(c=>c.textContent),['87.9 mph','72%','—','—','Need 2 similar-effort dates']);
+  const noEffort=raw.split('\n').map((line,i)=>i&&line.startsWith('Jack Holloway,2027-02-14,')?line.replace(/,94(\r?)$/,',$1'):line).join('\n');
+  const missing=run('penStats(parseFile('+JSON.stringify(noEffort)+','+JSON.stringify(demo)+").rows,'four-seam').get('jack holloway').at(-1)");
+  assert.notEqual(noEffort,raw);assert.equal(missing.flag,'Effort not logged');
+  console.log('Passed tests covering batch and combined demo import, original trends, effort parsing, invalid input, read-only effort, legacy storage migration, all severity levels, minimum sample, matching and duplicate dates.');
+})().catch(e=>{console.error(e);process.exit(1)});
