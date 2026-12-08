@@ -9,6 +9,8 @@ button,select,input::file-selector-button{font:inherit;background:#243b42;color:
 <body><main>
 <header><div class="eyebrow">Spin Analytics / roster dashboard</div><h1>Pitcher Tracker</h1><p class="muted">Compare bullpen velocity and spin across dates. Files are read on this device; nothing is sent to a server.</p></header>
 <section><h2>1. Import sessions</h2><div class="bar"><label for="files">Choose one or more CSVs</label><input id="files" type="file" multiple accept=".csv,text/csv"><button id="sample" type="button">Show sample roster</button><button id="real" type="button" hidden>Back to my roster</button></div>
+<div class="bar"><label for="trackman-speed">TrackMan release speed units</label><select id="trackman-speed"><option value="mph">mph (default)</option><option value="kmh">km/h</option><option value="ms">m/s</option></select></div>
+<p class="muted">Upload TrackMan pitch-by-pitch CSVs as exported. Pick their release speed units before importing; standard Spin Analytics files always use mph. Import separate batches if the units differ.</p>
 <p class="muted">Use <code>athlete,date,pitch,velocity,spin</code> in the CSV, or name a single-athlete file <code>Athlete Name__YYYY-MM-DD.csv</code> and keep the old <code>pitch,velocity,spin</code> header. Optional: <code>pitch_type,session,effort_pct</code>.</p>
 <div class="bar"><label><input id="remember" type="checkbox"> Remember real roster in this browser</label><button id="clear" type="button">Clear real roster…</button><a href="Single_Session.html">Single-session recap</a><a href="templates/bullpen.csv" download>Download CSV template</a></div>
 <p id="import" role="status" class="muted">No files imported.</p><details id="issues"><summary id="issueCount">Import notes</summary><ul id="issueList"></ul></details></section>
@@ -48,37 +50,52 @@ function csv(raw){
   if(row.length||field||state===2)end();return out;
 }
 const dateOK=s=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
-function parseFile(raw,name){
+function parseFile(raw,name,trackmanSpeed='mph'){
   const parsed=csv(raw.replace(/^\uFEFF/,''));
   while(parsed.length && !parsed[0].some(x=>x.trim()))parsed.shift();
   if(!parsed.length)throw Error('Empty file.');
   const head=parsed.shift().map(h=>h.trim().toLowerCase().replace(/[ -]+/g,'_'));
-  const aliases={athlete:['athlete','athlete_name','pitcher','pitcher_name'],date:['date','session_date'],pitch:['pitch','pitch_number','pitch_no'],velocity:['velocity','velocity_mph','release_speed','relspeed','rel_speed'],spin:['spin','spin_rate','spin_rpm','spinrate'],type:['pitch_type','tagged_pitch_type','taggedpitchtype','auto_pitch_type','autopitchtype'],session:['session','session_id'],effort:['effort_pct','effort_percent','perceived_effort_pct','perceived_effort','effort']};
-  const idx=Object.fromEntries(Object.entries(aliases).map(([key,arr])=>[key,head.findIndex(x=>arr.includes(x))]));
-  if(['pitch','velocity','spin'].some(k=>idx[k]<0))throw Error('Missing a pitch, velocity or spin column.');
+  const headerIndex=new Map();head.forEach((h,i)=>{if(!headerIndex.has(h))headerIndex.set(h,i)});
+  const col=(...names)=>names.map(n=>headerIndex.get(n)).find(i=>i!==undefined)??-1;
+  const trackman=col('pitchno')>=0&&col('pitcher')>=0&&col('relspeed')>=0;
+  const aliases={athlete:['athlete','athlete_name','pitcher','pitcher_name'],date:['date','session_date'],pitch:['pitch','pitch_number','pitch_no','pitchno'],velocity:['velocity','velocity_mph','release_speed','relspeed','rel_speed'],spin:['spin','spin_rate','spin_rpm','spinrate'],type:['pitch_type','tagged_pitch_type','taggedpitchtype','auto_pitch_type','autopitchtype'],session:['session','session_id'],effort:['effort_pct','effort_percent','perceived_effort_pct','perceived_effort','effort']};
+  const idx=Object.fromEntries(Object.entries(aliases).map(([key,names])=>[key,col(...names)]));
+  if(idx.pitch<0||idx.velocity<0||idx.spin<0&&!trackman)throw Error('Missing a pitch, velocity or spin column. For TrackMan, use a pitch-by-pitch CSV with PitchNo, Pitcher and RelSpeed.');
+  const fallbackDate=trackman&&col('localdatetime','utcdate')>=0;
   const f=name.match(/^(.+?)__(\d{4}-\d{2}-\d{2})\.csv$/i);
-  if((idx.athlete<0||idx.date<0)&&!f)throw Error('Include athlete and date columns, or use Athlete Name__YYYY-MM-DD.csv.');
+  if((idx.athlete<0||(idx.date<0&&!fallbackDate))&&!f)throw Error('Include athlete and date columns, or use Athlete Name__YYYY-MM-DD.csv.');
   const rows=[],flags=[];
   const dec=s=>/^\d+(?:\.\d+)?$/.test(s)?Number(s):NaN;
+  const clean=s=>/^(?:undefined|nan|null|n\/a|not available|-)$/i.test(s)?'':s;
+  const scale=trackmanSpeed==='kmh'?1/1.609344:trackmanSpeed==='ms'?3600/1609.344:1;
+  const labels=new Map(Object.entries({fourseam:'Four-seam',fourseamfastball:'Four-seam','4seam':'Four-seam',twoseam:'Two-seam',twoseamfastball:'Two-seam','2seam':'Two-seam',changeup:'Changeup',curveball:'Curveball'}));
+  const typeName=s=>labels.get(s.toLowerCase().replace(/[\s_-]+/g,''))??s;
   parsed.forEach((p,i)=>{
     if(!p.some(x=>x.trim()))return;
-    const get=k=>(p[idx[k]]??'').trim();
+    const at=j=>(p[j]??'').trim();
+    const get=k=>at(idx[k]);
+    const first=(...names)=>names.map(n=>clean(at(col(n)))).find(Boolean)??'';
     const label=name+' · record '+(i+2);
     if(p.length!==head.length){flags.push(label+': wrong number of fields.');return}
-    const athlete=(get('athlete')||f?.[1]||'').replace(/\s+/g,' '), date=get('date')||f?.[2]||'';
-    const pitch=dec(get('pitch')), velo=dec(get('velocity')), spin=dec(get('spin'));
-    const missing=['pitch','velocity','spin'].filter(k=>!get(k));
+    const athlete=((trackman?clean(get('athlete')):get('athlete'))||f?.[1]||'').replace(/\s+/g,' ');
+    const date=(trackman?clean(get('date'))||first('localdatetime').slice(0,10)||first('utcdate'):get('date'))||f?.[2]||'';
+    const pitch=dec(get('pitch')), velo=dec(get('velocity'))*(trackman?scale:1);
+    const spinText=trackman?clean(get('spin')):get('spin');
+    const spinValue=dec(spinText), spin=trackman&&(!spinText||spinValue===0)?null:spinValue;
+    const missing=(trackman?['pitch','velocity']:['pitch','velocity','spin']).filter(k=>!get(k));
     if(!athlete||!dateOK(date)){flags.push(label+': missing athlete or invalid date (use YYYY-MM-DD).');return}
     if(missing.length){flags.push(label+': missing '+missing.join(', ')+'.');return}
-    if(!Number.isSafeInteger(pitch)||pitch<1||!Number.isFinite(velo)||velo<=0||!Number.isFinite(spin)||spin<=0){
-      flags.push(label+': pitch, velocity and spin must be positive numbers; pitch must be an integer.');return
+    if(!Number.isSafeInteger(pitch)||pitch<1||!Number.isFinite(velo)||velo<=0||(spin!==null&&(!Number.isFinite(spin)||spin<=0))){
+      flags.push(label+': pitch, velocity and spin must be positive numbers when present; pitch must be an integer.');return
     }
     const effortText=get('effort'), effort=effortText?dec(effortText.replace(/%$/,'').trim()):null;
     const effortOK=effort===null||(Number.isInteger(effort)&&effort>=1&&effort<=100);
     if(!effortOK)flags.push(label+': effort must be a whole number from 1 to 100; pitch kept without this effort.');
-    rows.push({athlete,date,pitch,velo,spin,type:get('type'),session:get('session'),effort:effortOK?effort:null});
+    const type=trackman?typeName(first('pitch_type','taggedpitchtype','tagged_pitch_type','autopitchtype','auto_pitch_type')):get('type');
+    const session=trackman?first('session','session_id','sessionid','gameuid','gameid','localdatetime'):get('session');
+    rows.push({athlete,date,pitch,velo,spin,type,session,effort:effortOK?effort:null});
   });
-  return {rows,flags};
+  return {rows,flags,trackman};
 }
 const pitchKey=r=>JSON.stringify([norm(r.athlete),r.date,norm(r.session),r.pitch]);
 function merge(existing,incoming){
@@ -100,12 +117,12 @@ function stats(rows,type=''){
   for(const r of rows){if(!typeMatch(r,type))continue;
     const key=norm(r.athlete);
     if(!roster.has(key))roster.set(key,{key,name:r.athlete,dates:new Map()});
-    const player=roster.get(key), a=player.dates.get(r.date)||{date:r.date,n:0,velo:0,spin:0,max:0};
-    a.n++;a.velo+=r.velo;a.spin+=r.spin;a.max=Math.max(a.max,r.velo);player.dates.set(r.date,a);
+    const player=roster.get(key), a=player.dates.get(r.date)||{date:r.date,n:0,velo:0,spin:0,spinN:0,max:0};
+    a.n++;a.velo+=r.velo;if(Number.isFinite(r.spin)){a.spin+=r.spin;a.spinN++}a.max=Math.max(a.max,r.velo);player.dates.set(r.date,a);
   }
   return [...roster.values()].map(p=>{
-    const days=[...p.dates.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(d=>({...d,velo:d.velo/d.n,spin:d.spin/d.n}));
-    const first=days[0],last=days.at(-1),delta=days.length>=2?last.velo-first.velo:null, spinDelta=days.length>=2?last.spin-first.spin:null;
+    const days=[...p.dates.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(d=>({...d,velo:d.velo/d.n,spin:d.spinN?d.spin/d.spinN:null}));
+    const first=days[0],last=days.at(-1),delta=days.length>=2?last.velo-first.velo:null, spinDelta=days.length>=2&&first.spin!=null&&last.spin!=null?last.spin-first.spin:null;
     const signal=delta===null?'Need another date':delta>=0.5-1e-9?'Velo up':delta<=-0.5+1e-9?'Velo down':'Velo steady';
     return {key:p.key,name:p.name,days,delta,spinDelta,signal};
   }).sort((a,b)=>(b.delta??-Infinity)-(a.delta??-Infinity)||a.name.localeCompare(b.name));
@@ -170,7 +187,8 @@ function opts(id,items){const select=$(id),was=select.value;select.replaceChildr
 const mph=v=>v==null?'—':v.toFixed(1)+' mph', rpm=v=>v==null?'—':Math.round(v).toLocaleString('en-US')+' rpm';
 const signed=(v,fmt)=>v==null?'—':(v>0?'+':'')+fmt(v);
 function tableRow(row,cells){for(const x of cells)row.append(Array.isArray(x)?create('td',x[0],x[1]):create('td',String(x)))}
-function plot(days,metric){
+function plot(allDays,metric){
+  const days=allDays.filter(d=>Number.isFinite(d[metric]));
   const svg=$('chart');svg.replaceChildren();if(!days.length)return;
   svg.setAttribute('aria-label',(metric==='velo'?'Average velocity':'Average spin')+' by date; values are also in the table.');
   const stamp=d=>Date.parse(d.date), base=stamp(days[0]), span=stamp(days.at(-1))-base, vals=days.map(d=>d[metric]), lo=Math.min(...vals),hi=Math.max(...vals);
@@ -182,7 +200,10 @@ function plot(days,metric){
     node('line',{x1:76,x2:575,y1:y(v),y2:y(v),stroke:'#527078','stroke-opacity':'.55'});
     node('text',{x:69,y:y(v)+4,'text-anchor':'end',fill:'#bdd0d2','font-size':12},metric==='velo'?v.toFixed(1):Math.round(v).toLocaleString('en-US'));
   }
-  node('polyline',{points:days.map(d=>x(d)+','+y(d[metric])).join(' '),fill:'none',stroke:'currentColor','stroke-width':3,'stroke-linejoin':'round'});
+  let segment=[];
+  const drawSegment=()=>{if(segment.length>1)node('polyline',{points:segment.join(' '),fill:'none',stroke:'currentColor','stroke-width':3,'stroke-linejoin':'round'});segment=[]};
+  for(const d of allDays){if(Number.isFinite(d[metric]))segment.push(x(d)+','+y(d[metric]));else drawSegment()}
+  drawSegment();
   days.forEach(d=>{const dot=node('circle',{cx:x(d),cy:y(d[metric]),r:5,fill:'currentColor'});const title=document.createElementNS('http://www.w3.org/2000/svg','title');title.textContent=d.date+': '+(metric==='velo'?mph(d.velo):rpm(d.spin));dot.append(title)});
   const ends=span?[days[0],days.at(-1)]:[days[0]];
   ends.forEach(d=>node('text',{x:x(d),y:161,'text-anchor':'middle',fill:'#bdd0d2','font-size':12},d.date));
@@ -220,14 +241,15 @@ function render(){
 $('files').addEventListener('change',async e=>{
   const files=[...e.target.files];if(!files.length||pending)return;
   pending=true;$('files').disabled=true;showSample=false;notes=[];
-  let count=0,dupes=0;
+  let count=0,dupes=0,trackmanFiles=0;const speed=$('trackman-speed').value||'mph';
   for(const f of files){
     try{if(f.size>10*1024*1024)throw Error('Over 10 MB. Split this file before importing.');
-      const p=parseFile(await f.text(),f.name),m=merge(realRows,p.rows);
+      const p=parseFile(await f.text(),f.name,speed),m=merge(realRows,p.rows);
+      if(p.trackman)trackmanFiles++;
       realRows=m.rows;count+=m.count;dupes+=m.duplicates;notes.push(...p.flags,...m.flags);
     }catch(err){notes.push(f.name+': '+err.message)}
   }
-  message='Added '+count+' usable pitches from '+files.length+' file(s). '+dupes+' identical duplicates skipped. '+notes.length+' note(s).';
+  message='Added '+count+' usable pitches from '+files.length+' file(s). '+dupes+' identical duplicates skipped. '+notes.length+' note(s).'+(trackmanFiles?' '+trackmanFiles+' TrackMan file(s), release speed read as '+({kmh:'km/h',ms:'m/s'}[speed]??'mph')+'.':'');
   e.target.value='';$('files').disabled=false;pending=false;persist();render();
 });
 $('sample').addEventListener('click',()=>{showSample=true;render()});
