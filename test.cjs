@@ -3,7 +3,7 @@ const src=fs.readFileSync('Pitcher_Tracker.html','utf8').match(/<script>([\s\S]+
 const st=new Map(),nodes=new Map();
 const legacyKey=src.match(/KEY='([^']+)'/)[1];
 st.set(legacyKey,JSON.stringify({rows:[],effortOverrides:{legacy:72}}));
-function el(){return {value:'',textContent:'',handlers:{},children:[],append(...n){this.children.push(...n)},replaceChildren(...n){this.children=n;if(n[0]?.value!==undefined)this.value=n[0].value},setAttribute(){},focus(){},addEventListener(k,v){this.handlers[k]=v}}}
+function el(){return {value:'',textContent:'',handlers:{},children:[],append(...n){this.children.push(...n)},replaceChildren(...n){this.children=n;if(n[0]?.value!==undefined)this.value=n[0].value},setAttribute(){},removeAttribute(){},focus(){},addEventListener(k,v){this.handlers[k]=v}}}
 const node=id=>{if(!nodes.has(id))nodes.set(id,el());return nodes.get(id)};
 const ctx=vm.createContext({document:{getElementById:node,createElement:el,createElementNS:el},confirm:()=>true,localStorage:{getItem:k=>st.get(k),setItem:(k,v)=>st.set(k,v),removeItem:k=>st.delete(k)}});
 vm.runInContext(src,ctx);
@@ -138,5 +138,20 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   node('real').handlers.click();
   assert.equal(node('plan-preview').value,'');
   console.log('Passed coach plan tests: limits, uploads, edits, reload, per-player selection, synthetic preview, and review holds.');
+
+  assert.equal(run("singleMailbox('player+baseball@example.test')"),'player+baseball@example.test');
+  for(const bad of ['a@example.test,b@example.test','a@example.test?bcc=b@example.test','a\n@example.test','a@@example.test','a..b@example.test','a@-domain.test']){
+    assert.equal(run('singleMailbox('+JSON.stringify(bad)+')'),null,bad);
+  }
+  const url=run('emailDraftLink("player+baseball@example.test","Line 1\\nLine 2? &bcc=none")');
+  const parsedMail=new URL(url);
+  assert.equal(parsedMail.protocol,'mailto:');
+  assert.equal(parsedMail.pathname,'player%2Bbaseball@example.test');
+  assert.deepEqual([...parsedMail.searchParams.keys()],['subject','body']);
+  assert.equal(parsedMail.searchParams.get('body'),'Line 1\r\nLine 2? &bcc=none');
+  assert.equal(run('emailDraftLink("player@example.test","x".repeat(2500))'),null);
+  assert.match(node('email-intro').textContent,/Choose a plan/);
+  assert.equal(node('email-drafts').children.length,0);
+  console.log('Passed practice-plan email tests: single-recipient validation, safe message encoding, and long-draft fallback.');
   console.log('Passed TrackMan and native import tests covering batch and combined demo import, original trends, effort parsing, invalid input, read-only effort, legacy storage migration, all severity levels, minimum sample, matching and duplicate dates.');
 })().catch(e=>{console.error(e);process.exit(1)});

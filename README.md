@@ -61,8 +61,17 @@ pitcher where the latest date has a usable flag. The tracker holds missing or
 conflicting data, older flags, and multiple same-day sessions for coach review.
 A velocity flag alone does not prescribe a workload. Check in with the player
 before selecting a plan. Draft selections reset on roster or pitch-type changes
-and are not stored across reloads. Preview the drafts before sharing them
-yourself; this version does not send texts or emails.
+and are not stored across reloads.
+
+For email, choose a plan for a player on your imported roster. In **Email a
+practice plan**, enter one address and confirm that it is correct and the
+player has agreed to receive plans. **Open email draft** pre-fills your default
+mail app with only the player's address, subject, and plan text. Review it
+there and press Send yourself. Spin Analytics does not send texts or emails
+or track delivery. If the email app doesn't open or the plan cannot be
+prefilled, select and copy the provided email text into your email app.
+Addresses and opt-in confirmations are not saved to browser storage.
+Email controls are disabled on the built-in synthetic sample roster.
 
 Try **Show sample roster** and **Four-seam** to try plan selection for
 Jordan Lee. All sample-mode drafts are marked synthetic.

@@ -6,6 +6,7 @@
 main{width:min(1060px,calc(100% - 32px));margin:auto;padding:30px 0}h1{margin:4px 0;font-size:clamp(34px,8vw,67px);line-height:1.01;letter-spacing:-.05em}h2{margin:0 0 8px;font-size:22px}p{margin:6px 0 10px}.eyebrow{text-transform:uppercase;letter-spacing:.14em;font-size:13px;color:var(--green);font-weight:800}.muted,small{color:var(--muted)}section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin-top:14px}
 button,select,input::file-selector-button{font:inherit;background:#243b42;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 10px;cursor:pointer}button.primary,input::file-selector-button{background:var(--green);color:#15270f;font-weight:750}a{color:var(--green)}:focus-visible{outline:2px solid white;outline-offset:2px}.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:left;border-bottom:1px solid var(--line);padding:7px 10px}td:first-child,th:first-child{padding-left:0}th{color:var(--muted)}.up{color:var(--green)}.down{color:var(--red)}.warn{color:var(--gold)}.notable{color:#ffc28c;font-weight:700}.high{color:var(--red);font-weight:800}.severity{white-space:normal;min-width:180px}svg{width:100%;height:auto;max-height:210px;display:block;margin:8px 0;color:var(--green)}summary{cursor:pointer}ul{padding-left:22px}code{overflow-wrap:anywhere}@media(max-width:560px){section{padding:12px}main{padding-top:18px}.bar label{max-width:100%}input[type=file]{width:100%}}
 .plan-form{display:grid;gap:8px}.plan-form input:not([type=file]),textarea{font:inherit;color:var(--ink);background:#15272e;border:1px solid var(--line);border-radius:7px;padding:7px 9px;max-width:100%}textarea{display:block;width:100%;resize:vertical}.plan-form input[type=file]{width:100%}.draft-label{display:block;margin-top:12px}.plan-entry{padding:5px 0}.plan-entry strong{overflow-wrap:anywhere}.review-note{white-space:normal;min-width:145px}.review-choice{max-width:255px}
+.email-card{display:grid;gap:6px;padding:12px;margin-top:10px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}.email-card h3,.email-card p{margin:0}.email-card input[type=email]{width:min(100%,380px);padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#15272e;color:var(--ink);font:inherit}.email-consent{display:flex;align-items:baseline;gap:6px}.email-link{background:var(--green);color:#15270f;border-radius:7px;padding:7px 10px;font-weight:750}.email-link[hidden]{display:none}
 </style></head>
 <body><main>
 <header><div class="eyebrow">Spin Analytics / roster dashboard</div><h1>Pitcher Tracker</h1><p class="muted">Compare bullpen velocity and spin across dates. Files are read on this device; nothing is sent to a server.</p></header>
@@ -41,12 +42,13 @@ button,select,input::file-selector-button{font:inherit;background:#243b42;color:
 <div id="plan-library"></div>
 </section>
 <section><h2>6. Review and draft</h2>
-<p class="muted">Choose a named pitch type above. Only a graded, unambiguous latest date gets plan options. Selecting a plan here is a coach decision. Nothing is sent by text or email.</p>
+<p class="muted">Choose a named pitch type above. Only a graded, unambiguous latest date gets plan options. Selecting a plan here is a coach decision. Spin Analytics does not send automatically.</p>
 <p id="review-context" class="muted"></p>
 <div class="scroll"><table><thead><tr><th scope="col">Pitcher</th><th scope="col">Latest date</th><th scope="col">Velocity review</th><th scope="col">Choose a plan</th></tr></thead><tbody id="review-roster"></tbody></table></div>
 <label class="draft-label" for="plan-preview">Message drafts (review before sharing)</label>
 <textarea id="plan-preview" rows="5" readonly placeholder="Choose a plan above to preview a draft."></textarea>
 <p id="draft-count" class="muted" role="status"></p>
+<h3>Email a practice plan</h3><p id="email-intro" class="muted"></p><div id="email-drafts"></div>
 </section>
 </main><script>
 const KEY='spin-analytics-pitcher-tracker-v2';
@@ -265,7 +267,7 @@ function render(){
 }
 $('files').addEventListener('change',async e=>{
   const files=[...e.target.files];if(!files.length||pending)return;
-  selections.clear();pending=true;$('files').disabled=true;showSample=false;notes=[];
+  selections.clear();emailEntries.clear();pending=true;$('files').disabled=true;showSample=false;notes=[];
   let count=0,dupes=0,trackmanFiles=0;const speed=$('trackman-speed').value||'mph';
   for(const f of files){
     try{if(f.size>10*1024*1024)throw Error('Over 10 MB. Split this file before importing.');
@@ -281,7 +283,7 @@ $('sample').addEventListener('click',()=>{showSample=true;render()});
 $('real').addEventListener('click',()=>{showSample=false;render()});
 $('type').addEventListener('change',render);$('athlete').addEventListener('change',render);$('metric').addEventListener('change',render);
 $('remember').addEventListener('change',()=>{message=$('remember').checked?'Saving the real roster in this browser.':'Local saving turned off. Original CSVs are unchanged.';persist();render()});
-$('clear').addEventListener('click',()=>{if(pending||!confirm('Clear the real roster from this tool? Original CSVs are unchanged.'))return;selections.clear();realRows=[];notes=[];message='Real roster cleared.';persist();render()});
+$('clear').addEventListener('click',()=>{if(pending||!confirm('Clear the real roster from this tool? Original CSVs are unchanged.'))return;selections.clear();emailEntries.clear();realRows=[];notes=[];message='Real roster cleared.';persist();render()});
 
 const PLAN_KEY='spin-analytics-coach-plans-v1';
 const PLAN_TIERS=['No flag','Mild','Notable','High'];
@@ -355,18 +357,20 @@ function renderPlanLibrary(){
   }));
 }
 function draftPreview(){
-  const drafts=[];
+  const drafts=[],selected=[];
   for(const p of review){
     const plan=plans.find(x=>x.id===selections.get(p.key)&&x.tier===p.tier);
     if(!plan){selections.delete(p.key);continue}
+    selected.push({player:p,plan});
     drafts.push('To: '+p.name+'\nPractice plan: '+plan.name+'\n\n'+plan.body);
   }
   $('plan-preview').value=(drafts.length&&showSample?'SYNTHETIC SAMPLE ROSTER · NOT FOR SHARING\n\n':'')+drafts.join('\n\n──────────\n\n');
   $('draft-count').textContent=drafts.length?drafts.length+' draft'+(drafts.length===1?'':'s')+' ready to review. Nothing sent.':'No plans selected.';
+  renderEmailDrafts(selected);
 }
 function renderCoach(rows,pens,type){
   const scope=JSON.stringify([showSample,type]);
-  if(scope!==reviewScope){reviewScope=scope;selections.clear()}
+  if(scope!==reviewScope){reviewScope=scope;selections.clear();emailEntries.clear()}
   review=planReview(rows,pens,type);
   $('review-context').textContent=showSample?'Synthetic roster · practice mode':review.length?'Imported roster · latest date per pitcher':'Import CSVs or load the sample roster.';
   $('review-roster').replaceChildren(...review.map(p=>{
@@ -417,7 +421,85 @@ $('plan-upload').addEventListener('change',async e=>{
     $('plan-status').textContent='Text loaded. Choose the flag and save the plan.';
   }catch{if(version===planUploadVersion)$('plan-status').textContent='The file needs readable text, up to 8,000 characters.'}
 });
-loadPlans();
 
+const emailEntries=new Map();
+const EMAIL_SUBJECT='Your practice plan';
+function singleMailbox(value){
+  const s=value.trim(), at=s.split('@');
+  if(s.length>254||at.length!==2||/[\x00-\x20\x7f]/.test(s))return null;
+  const [local,domain]=at, labels=domain.split('.');
+  if(local.length>64||!/^[a-z0-9_+\-]+(?:\.[a-z0-9_+\-]+)*$/i.test(local))return null;
+  if(labels.length<2||!labels.every(s=>/^[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?$/i.test(s))||!/[a-z]/i.test(labels.at(-1)))return null;
+  return s;
+}
+function playerEmailBody(name,plan){
+  return 'Hi '+name.replace(/\s+/g,' ').trim()+',\n\nPractice plan: '+plan.name.replace(/\s+/g,' ')+'\n\n'+plan.body;
+}
+function emailDraftLink(address,body){
+  const recipient=singleMailbox(address);
+  if(!recipient)return null;
+  try{
+    const link='mailto:'+encodeURIComponent(recipient).replace('%40','@')+
+      '?subject='+encodeURIComponent(EMAIL_SUBJECT)+'&body='+encodeURIComponent(body.replace(/\r\n?|\n/g,'\r\n'));
+    return link.length<=1800?link:null;
+  }catch{return null}
+}
+function renderEmailDrafts(selected){
+  const holder=$('email-drafts');
+  holder.replaceChildren();
+  $('email-intro').textContent=showSample?'Email is disabled for the synthetic roster.':
+    selected.length?'Addresses and confirmations are cleared on reload or a roster or pitch-type change.':
+    'Choose a plan for a pitcher in your imported roster to prepare an email.';
+  if(showSample)return;
+  for(const [i,{player,plan}] of selected.entries()){
+    const item=create('article','','email-card'),body=playerEmailBody(player.name,plan);
+    const addressLabel=create('label','Player email address'),address=create('input');
+    const consentLabel=create('label','','email-consent'),approved=create('input');
+    const previewLabel=create('label','Email text'),preview=create('textarea');
+    const actions=create('div','','bar'),link=create('a','Open email draft','email-link'),copy=create('button','Select email text');
+    const status=create('p','','muted');
+    status.setAttribute('role','status');
+    for(const [el,label,stem] of [[address,addressLabel,'address'],[approved,consentLabel,'confirm'],[preview,previewLabel,'text']]){
+      el.id='email-'+stem+'-'+i;label.htmlFor=el.id;
+    }
+    address.type='email';address.autocomplete='off';address.spellcheck=false;address.maxLength=254;
+    address.setAttribute('aria-label','Email address for '+player.name);
+    approved.type='checkbox';approved.setAttribute('aria-label','Confirm opt-in for '+player.name);
+    const value=emailEntries.get(player.key)??{address:'',approved:false};
+    address.value=value.address;approved.checked=value.approved;
+    consentLabel.append(approved,create('span','I verified this address and the player agreed to receive practice plans.'));
+    preview.readOnly=true;preview.rows=4;preview.value=body;
+    copy.type='button';copy.addEventListener('click',()=>{preview.focus();preview.select();status.textContent='Email text selected. Copy it into your email app.'});
+    const update=()=>{
+      const valid=singleMailbox(address.value),url=valid&&approved.checked?emailDraftLink(valid,body):null;
+      approved.disabled=!valid;
+      link.hidden=!url;
+      if(url)link.setAttribute('href',url);else link.removeAttribute('href');
+      status.textContent=!valid?
+        (address.value?'Enter one valid email address.':'Enter the player’s email address.'):
+        !approved.checked?'Confirm the player’s address and permission first.':
+        !url?'This text can’t be prefilled in your email app. Select and copy it instead.':
+        'Review the recipient and text in your email app, then send it there.';
+    };
+    address.addEventListener('input',()=>{
+      approved.checked=false;
+      emailEntries.set(player.key,{address:address.value,approved:false});
+      update();
+    });
+    approved.addEventListener('change',()=>{
+      emailEntries.set(player.key,{address:address.value,approved:approved.checked});
+      update();
+    });
+    link.addEventListener('click',e=>{
+      if(!approved.checked||!emailDraftLink(address.value,body)){e.preventDefault();return}
+      status.textContent='If your email app doesn’t open, copy the text above. Nothing was sent by Spin Analytics.';
+    });
+    actions.append(link,copy);
+    item.append(create('h3',player.name),addressLabel,address,consentLabel,create('p','Subject: '+EMAIL_SUBJECT,'muted'),previewLabel,preview,actions,status);
+    holder.append(item);update();
+  }
+}
+
+loadPlans();
 render();
 </script></body></html>
