@@ -48,9 +48,28 @@ trends still work, but effort-based grades are withheld.
 Summary PDFs and leaderboards are not pitch-by-pitch CSV exports. See the
 [TrackMan V3 field glossary](https://support.trackmanbaseball.com/hc/en-us/articles/5089413493787-Radar-Glossary-Of-V3-Terms).
 
+## Coach practice plans and drafts
+
+In **Coach practice plans**, type/paste a plan or load a plain-text `.txt` file.
+Save up to three options each for **No flag**, **Mild**, **Notable**, and
+**High**. Include the workload and intensity in the plan itself. Plans can be
+edited or removed and are saved in this browser, separately from roster data.
+Use a trusted device and keep the original plans; browser storage is not a backup.
+
+Select a named pitch type, then open **Review and draft**. Choose one plan per
+pitcher where the latest date has a usable flag. The tracker holds missing or
+conflicting data, older flags, and multiple same-day sessions for coach review.
+A velocity flag alone does not prescribe a workload. Check in with the player
+before selecting a plan. Draft selections reset on roster or pitch-type changes
+and are not stored across reloads. Preview the drafts before sharing them
+yourself; this version does not send texts or emails.
+
+Try **Show sample roster** and **Four-seam** to try plan selection for
+Jordan Lee. All sample-mode drafts are marked synthetic.
+
 ## Development
 
 Run `node test.cjs` from the directory containing the tracker. Tests cover
-CSV imports, duplicate records, historical comparisons, and severity flags.
+CSV imports, duplicate records, historical comparisons, severity flags, and the coach plan workflow.
 Use only synthetic data in this public repository. Keep the legacy Python
 program until the new tracker has a verified release and migration plan.

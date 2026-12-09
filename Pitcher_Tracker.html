@@ -5,6 +5,7 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 main{width:min(1060px,calc(100% - 32px));margin:auto;padding:30px 0}h1{margin:4px 0;font-size:clamp(34px,8vw,67px);line-height:1.01;letter-spacing:-.05em}h2{margin:0 0 8px;font-size:22px}p{margin:6px 0 10px}.eyebrow{text-transform:uppercase;letter-spacing:.14em;font-size:13px;color:var(--green);font-weight:800}.muted,small{color:var(--muted)}section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin-top:14px}
 button,select,input::file-selector-button{font:inherit;background:#243b42;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 10px;cursor:pointer}button.primary,input::file-selector-button{background:var(--green);color:#15270f;font-weight:750}a{color:var(--green)}:focus-visible{outline:2px solid white;outline-offset:2px}.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:left;border-bottom:1px solid var(--line);padding:7px 10px}td:first-child,th:first-child{padding-left:0}th{color:var(--muted)}.up{color:var(--green)}.down{color:var(--red)}.warn{color:var(--gold)}.notable{color:#ffc28c;font-weight:700}.high{color:var(--red);font-weight:800}.severity{white-space:normal;min-width:180px}svg{width:100%;height:auto;max-height:210px;display:block;margin:8px 0;color:var(--green)}summary{cursor:pointer}ul{padding-left:22px}code{overflow-wrap:anywhere}@media(max-width:560px){section{padding:12px}main{padding-top:18px}.bar label{max-width:100%}input[type=file]{width:100%}}
+.plan-form{display:grid;gap:8px}.plan-form input:not([type=file]),textarea{font:inherit;color:var(--ink);background:#15272e;border:1px solid var(--line);border-radius:7px;padding:7px 9px;max-width:100%}textarea{display:block;width:100%;resize:vertical}.plan-form input[type=file]{width:100%}.draft-label{display:block;margin-top:12px}.plan-entry{padding:5px 0}.plan-entry strong{overflow-wrap:anywhere}.review-note{white-space:normal;min-width:145px}.review-choice{max-width:255px}
 </style></head>
 <body><main>
 <header><div class="eyebrow">Spin Analytics / roster dashboard</div><h1>Pitcher Tracker</h1><p class="muted">Compare bullpen velocity and spin across dates. Files are read on this device; nothing is sent to a server.</p></header>
@@ -24,6 +25,29 @@ button,select,input::file-selector-button{font:inherit;background:#243b42;color:
 <div class="scroll"><table><thead><tr><th>Date / session</th><th>Usable pitches</th><th>Average velo</th><th>Perceived effort (CSV)</th><th>Similar-effort baseline</th><th>Velo vs baseline</th><th>Velocity flag</th></tr></thead><tbody id="pens"></tbody></table></div>
 <p class="muted">Baseline: median of up to three earlier outings on distinct dates, within 10 effort percentage points, with at least five usable pitches each. A flag needs two baseline dates and five usable pitches in the current bullpen.</p>
 <small>Drop thresholds: mild ≥0.5 mph, notable ≥1.0 mph, high ≥2.0 mph. These are review flags, not coaching, health, or talent grades.</small></section>
+
+<section><h2>5. Coach practice plans</h2>
+<p class="muted">Save up to three options per flag. For a larger drop you can save a lower-intensity option and choose it after checking in with the player. Plans are stored in this browser; use a trusted device.</p>
+<form id="plan-form" class="plan-form">
+<div class="bar"><label>Flag <select id="plan-tier"><option>No flag</option><option>Mild</option><option>Notable</option><option>High</option></select></label>
+<label>Plan name <input id="plan-name" maxlength="80" required></label></div>
+<label for="plan-upload">Or load a plain-text plan (.txt, up to 16 KB)</label>
+<input id="plan-upload" type="file" accept=".txt,text/plain">
+<label for="plan-body">Practice plan</label>
+<textarea id="plan-body" maxlength="8000" rows="4" required placeholder="Enter throwing volume, intensity, and any instructions."></textarea>
+<div class="bar"><button type="submit" id="plan-save" class="primary">Save plan</button><button type="button" id="plan-cancel" hidden>Cancel edit</button></div>
+</form>
+<p id="plan-status" class="muted" role="status"></p>
+<div id="plan-library"></div>
+</section>
+<section><h2>6. Review and draft</h2>
+<p class="muted">Choose a named pitch type above. Only a graded, unambiguous latest date gets plan options. Selecting a plan here is a coach decision. Nothing is sent by text or email.</p>
+<p id="review-context" class="muted"></p>
+<div class="scroll"><table><thead><tr><th scope="col">Pitcher</th><th scope="col">Latest date</th><th scope="col">Velocity review</th><th scope="col">Choose a plan</th></tr></thead><tbody id="review-roster"></tbody></table></div>
+<label class="draft-label" for="plan-preview">Message drafts (review before sharing)</label>
+<textarea id="plan-preview" rows="5" readonly placeholder="Choose a plan above to preview a draft."></textarea>
+<p id="draft-count" class="muted" role="status"></p>
+</section>
 </main><script>
 const KEY='spin-analytics-pitcher-tracker-v2';
 const HEADER='athlete,date,pitch,velocity,spin,pitch_type,session,effort_pct';
@@ -232,6 +256,7 @@ function render(){
     tableRow(tr,[s.date+(s.session?' / '+s.session:''),s.n,mph(s.velo),effort]);
     tableRow(tr,[s.baseline==null?'—':mph(s.baseline)+' ('+s.baselineCount+' dates)',signed(s.delta,mph),[s.flag,s.level+' severity']]);return tr;
   }));
+  renderCoach(rows,pens,type);
   $('import').textContent=message;
   $('issues').hidden=!notes.length;
   $('issueCount').textContent=notes.length+' import note'+(notes.length===1?'':'s');
@@ -240,7 +265,7 @@ function render(){
 }
 $('files').addEventListener('change',async e=>{
   const files=[...e.target.files];if(!files.length||pending)return;
-  pending=true;$('files').disabled=true;showSample=false;notes=[];
+  selections.clear();pending=true;$('files').disabled=true;showSample=false;notes=[];
   let count=0,dupes=0,trackmanFiles=0;const speed=$('trackman-speed').value||'mph';
   for(const f of files){
     try{if(f.size>10*1024*1024)throw Error('Over 10 MB. Split this file before importing.');
@@ -256,6 +281,143 @@ $('sample').addEventListener('click',()=>{showSample=true;render()});
 $('real').addEventListener('click',()=>{showSample=false;render()});
 $('type').addEventListener('change',render);$('athlete').addEventListener('change',render);$('metric').addEventListener('change',render);
 $('remember').addEventListener('change',()=>{message=$('remember').checked?'Saving the real roster in this browser.':'Local saving turned off. Original CSVs are unchanged.';persist();render()});
-$('clear').addEventListener('click',()=>{if(pending||!confirm('Clear the real roster from this tool? Original CSVs are unchanged.'))return;realRows=[];notes=[];message='Real roster cleared.';persist();render()});
+$('clear').addEventListener('click',()=>{if(pending||!confirm('Clear the real roster from this tool? Original CSVs are unchanged.'))return;selections.clear();realRows=[];notes=[];message='Real roster cleared.';persist();render()});
+
+const PLAN_KEY='spin-analytics-coach-plans-v1';
+const PLAN_TIERS=['No flag','Mild','Notable','High'];
+let plans=[],editingPlan=null,planSequence=0;
+let selections=new Map(),review=[],reviewScope='',planUploadVersion=0;
+function cleanPlan(p){
+  if(!p||!PLAN_TIERS.includes(p.tier)||typeof p.name!=='string'||typeof p.body!=='string')return null;
+  const name=p.name.trim(),body=p.body.replace(/\r\n?/g,'\n').trim();
+  return name&&name.length<=80&&body&&body.length<=8000&&!body.includes('\0')?{tier:p.tier,name,body}:null;
+}
+function nextPlanId(){return String(++planSequence)}
+function loadPlans(){
+  try{
+    const raw=localStorage.getItem(PLAN_KEY);
+    if(!raw)return;
+    const saved=JSON.parse(raw);
+    if(!Array.isArray(saved))throw Error('Invalid plan library');
+    for(const p of saved){
+      const clean=cleanPlan(p);
+      if(clean&&plans.filter(x=>x.tier===clean.tier).length<3&&!plans.some(x=>x.tier===clean.tier&&norm(x.name)===norm(clean.name)))plans.push({...clean,id:nextPlanId()});
+    }
+  }catch{$('plan-status').textContent='Saved plans could not be loaded in this browser.'}
+}
+function savePlans(message){
+  try{localStorage.setItem(PLAN_KEY,JSON.stringify(plans));$('plan-status').textContent=message}
+  catch{$('plan-status').textContent=message+' Local storage is unavailable; changes only last until you close or reload this page.'}
+}
+function resetPlanForm(){
+  planUploadVersion++;
+  editingPlan=null;$('plan-name').value='';$('plan-body').value='';$('plan-upload').value='';
+  $('plan-save').textContent='Save plan';$('plan-cancel').hidden=true;
+}
+function planReview(rows,pens,type){
+  // Do not use an old flag when the selected pitch is absent from newer data.
+  const latest=new Map();
+  for(const r of rows){
+    const k=norm(r.athlete),item=latest.get(k);
+    if(!item||r.date>item.date)latest.set(k,{key:k,name:r.athlete,date:r.date,sessions:new Set([r.session])});
+    else if(r.date===item.date)item.sessions.add(r.session);
+  }
+  return [...latest.values()].sort((a,b)=>a.name.localeCompare(b.name)).map(p=>{
+    const last=pens.get(p.key)?.at(-1);
+    const reason=!type||type===UNTAGGED?'Select a named pitch type':
+      p.sessions.size>1?'Multiple sessions on latest date':
+      !last||last.date!==p.date?'Selected pitch absent on latest date':
+      !PLAN_TIERS.includes(last.flag)?last.flag:null;
+    return {...p,tier:reason?null:last.flag,reason,effort:last?.date===p.date?last.effort:null};
+  });
+}
+function renderPlanLibrary(){
+  $('plan-library').replaceChildren(...PLAN_TIERS.map(tier=>{
+    const group=create('div'),list=plans.filter(p=>p.tier===tier);
+    group.append(create('p',tier+' ('+list.length+'/3)', 'muted'));
+    for(const p of list){
+      const row=create('div','','bar plan-entry'),edit=create('button','Edit'),remove=create('button','Remove');
+      edit.type=remove.type='button';
+      edit.setAttribute('aria-label','Edit '+p.name);remove.setAttribute('aria-label','Remove '+p.name);
+      edit.addEventListener('click',()=>{
+        resetPlanForm();editingPlan=p.id;$('plan-tier').value=p.tier;$('plan-name').value=p.name;$('plan-body').value=p.body;
+        $('plan-save').textContent='Update plan';$('plan-cancel').hidden=false;$('plan-name').focus();
+      });
+      remove.addEventListener('click',()=>{
+        if(!confirm('Remove “'+p.name+'” from the practice plan library?'))return;
+        plans=plans.filter(x=>x.id!==p.id);
+        if(editingPlan===p.id)resetPlanForm();
+        savePlans('Plan removed.');render();
+      });
+      row.append(create('strong',p.name),edit,remove);group.append(row);
+    }
+    return group;
+  }));
+}
+function draftPreview(){
+  const drafts=[];
+  for(const p of review){
+    const plan=plans.find(x=>x.id===selections.get(p.key)&&x.tier===p.tier);
+    if(!plan){selections.delete(p.key);continue}
+    drafts.push('To: '+p.name+'\nPractice plan: '+plan.name+'\n\n'+plan.body);
+  }
+  $('plan-preview').value=(drafts.length&&showSample?'SYNTHETIC SAMPLE ROSTER · NOT FOR SHARING\n\n':'')+drafts.join('\n\n──────────\n\n');
+  $('draft-count').textContent=drafts.length?drafts.length+' draft'+(drafts.length===1?'':'s')+' ready to review. Nothing sent.':'No plans selected.';
+}
+function renderCoach(rows,pens,type){
+  const scope=JSON.stringify([showSample,type]);
+  if(scope!==reviewScope){reviewScope=scope;selections.clear()}
+  review=planReview(rows,pens,type);
+  $('review-context').textContent=showSample?'Synthetic roster · practice mode':review.length?'Imported roster · latest date per pitcher':'Import CSVs or load the sample roster.';
+  $('review-roster').replaceChildren(...review.map(p=>{
+    const tr=create('tr');
+    const status=p.reason?'Needs review: '+p.reason:p.tier+' · '+p.effort+'% effort';
+    tableRow(tr,[p.name,p.date,[status,'review-note'+(p.reason?' warn':'')]]);
+    const td=create('td'),choices=p.tier?plans.filter(x=>x.tier===p.tier):[];
+    if(choices.length){
+      const select=create('select','','review-choice');
+      select.setAttribute('aria-label','Practice plan for '+p.name);
+      select.append(create('option','Choose a plan…'));select.children[0].value='';
+      for(const plan of choices){const opt=create('option',plan.name);opt.value=plan.id;select.append(opt)}
+      select.value=choices.some(x=>x.id===selections.get(p.key))?selections.get(p.key):'';
+      select.addEventListener('change',()=>{if(select.value)selections.set(p.key,select.value);else selections.delete(p.key);draftPreview()});
+      td.append(select);
+    }else td.textContent=p.tier?'No saved '+p.tier.toLowerCase()+' plans':'Hold for coach review';
+    tr.append(td);return tr;
+  }));
+  renderPlanLibrary();draftPreview();
+}
+$('plan-form').addEventListener('submit',e=>{
+  e.preventDefault();
+  const clean=cleanPlan({tier:$('plan-tier').value,name:$('plan-name').value,body:$('plan-body').value});
+  const say=m=>{$('plan-status').textContent=m};
+  if(!clean)return say('Enter a valid name and plan text (up to 80 and 8,000 characters).');
+  const others=plans.filter(p=>p.id!==editingPlan&&p.tier===clean.tier);
+  if(others.length>=3)return say('This flag already has three plans. Edit or remove one first.');
+  if(others.some(p=>norm(p.name)===norm(clean.name)))return say('A plan with that name already exists for this flag.');
+  if(editingPlan){
+    const id=editingPlan;
+    plans=plans.map(p=>p.id===id?{...clean,id}:p);
+    for(const [k,selected] of selections)if(selected===id)selections.delete(k);
+  }else plans.push({...clean,id:nextPlanId()});
+  resetPlanForm();savePlans('Plan saved.');render();
+});
+$('plan-cancel').addEventListener('click',()=>{resetPlanForm();$('plan-status').textContent='Edit canceled.'});
+$('plan-upload').addEventListener('change',async e=>{
+  const f=e.target.files[0],version=++planUploadVersion;e.target.value='';
+  if(!f)return;
+  if(!/\.txt$/i.test(f.name)||f.size>16384){$('plan-status').textContent='Choose a .txt file no larger than 16 KB.';return}
+  try{
+    const body=(await f.text()).replace(/\r\n?/g,'\n').trim();
+    if(version!==planUploadVersion)return;
+    if(!body||body.length>8000||body.includes('\0'))throw Error();
+    if(($('plan-body').value||'').trim()&&!confirm('Replace the current plan text with this file?'))return;
+    $('plan-body').value=body;
+    if(!($('plan-name').value||'').trim())$('plan-name').value=f.name.replace(/\.txt$/i,'').slice(0,80);
+    $('plan-status').textContent='Text loaded. Choose the flag and save the plan.';
+  }catch{if(version===planUploadVersion)$('plan-status').textContent='The file needs readable text, up to 8,000 characters.'}
+});
+loadPlans();
+
 render();
 </script></body></html>
