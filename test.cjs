@@ -216,5 +216,33 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   node('contact-list').children[0].children[1].handlers.click();
   assert.equal(JSON.parse(st.get(legacyKey)).contacts.length,0);
   console.log('Passed saved roster email tests: opt-in, stable ID, identity change, concurrent storage guard, and removal.');
+
+  const cards=node('inbox-cards');
+  node('sample').handlers.click();
+  expectMessage();
+  function expectMessage(){assert.match(node('inbox-status').textContent,/Choose a named pitch type/)}
+  node('inbox-type').value='four-seam';node('inbox-type').handlers.change();
+  assert.equal(node('type').value,'four-seam');
+  assert.equal(node('inbox-mode').textContent,'Synthetic sample');
+  const results=report("inboxEntries(review,penStats(demoRows(),'four-seam'),'four-seam').map(x=>[x.player.name,x.state])");
+  assert.deepEqual(results,[['Jordan Lee','flagged'],['Casey Brooks','ungraded'],['Alex Rivera','routine']]);
+  assert.deepEqual(cards.children.map(x=>x.children[0].textContent),['Jordan Lee','Casey Brooks']);
+  assert.match(cards.children[0].children[2].textContent,/similar-effort baseline/);
+  assert.match(cards.children[1].children[2].textContent,/No plan suggested/);
+  node('inbox-filter').value='all';node('inbox-filter').handlers.change();
+  assert.equal(cards.children.length,3);
+  const inboxPlan=cards.children[0].children.at(-1).children[0];
+  assert.equal(inboxPlan.children.length>=2,true);
+  inboxPlan.value=inboxPlan.children[1].value;inboxPlan.handlers.change();
+  assert.match(node('inbox-drafts').textContent,/\(1\)/);
+  assert.match(node('plan-preview').value,/Jordan Lee/);
+  const tablePlan=node('review-roster').children.find(tr=>tr.children[0].textContent==='Jordan Lee').children[3].children[0];
+  assert.equal(tablePlan.value,inboxPlan.value);
+  tablePlan.value='';tablePlan.handlers.change();
+  assert.equal(inboxPlan.value,'');
+  assert.equal(node('plan-preview').value,'');
+  node('inbox-filter').value='ungraded';node('inbox-filter').handlers.change();
+  assert.deepEqual(cards.children.map(x=>x.children[0].textContent),['Casey Brooks']);
+  console.log('Passed Coach Inbox tests: named pitch scope, attention vs routine, reasons, and shared draft selections.');
   console.log('Passed TrackMan and native import tests covering batch and combined demo import, original trends, effort parsing, invalid input, read-only effort, legacy storage migration, all severity levels, minimum sample, matching and duplicate dates.');
 })().catch(e=>{console.error(e);process.exit(1)});

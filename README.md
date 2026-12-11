@@ -15,6 +15,22 @@ a closer look.
 No account or server is needed. The app processes CSVs in your browser.
 Only enable **Remember real roster** on a trusted device. Keep the original CSVs.
 
+## Coach Inbox
+
+Open the tracker, import CSVs (or choose **Show sample roster**), then pick a
+named pitch type in **Coach Inbox**. Each pitcher is reviewed on their latest
+imported date. The default **Needs attention** view shows velocity flags and
+ungraded outings separately. Use **All pitchers** to include graded outings
+with no drop flagged. Missing effort, incomplete baselines, and uncertain
+identities are review holds, not healthy or poor outcomes.
+
+Flag cards show the current average, reported effort, comparable baseline,
+and sample counts. Open **Pitcher history** for the details. Pick a saved
+coach plan on an eligible card, then follow **Review drafts** to preview and
+open the individual email. No emails are sent automatically. For a sample
+walkthrough, use **Show sample roster → Four-seam**: Jordan Lee is flagged,
+Casey Brooks needs review, and Alex Rivera appears under **All pitchers**.
+
 ## CSV format
 
 Use the [blank template](templates/bullpen.csv), or see the examples in

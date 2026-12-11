@@ -4,13 +4,17 @@ Effort and velocity flags
 1. Unzip the kit and open Pitcher_Tracker.html in Safari or Chrome.
 2. Import your CSV files. For the video demo, import the combined CSV
    in the demo folder, then select Four-seam.
-3. Choose a pitcher and scroll to Bullpen effort & severity.
+3. Open Coach Inbox and choose a pitch type. Flags and ungraded outings
+   appear separately. Select All pitchers to include no-drop outings.
+   Open Pitcher history for details.
    Perceived effort is read-only and comes from the CSV's effort_pct
    column. Record a whole number from 1 to 100 in the source file
    (e.g., 75 for a controlled pen, 95 for a high-intent pen). If effort
    is blank or conflicting for that bullpen, the raw trend still shows,
    but the bullpen gets no severity grade.
-4. The original roster trend still shows the raw first-to-latest change.
+4. Pick a saved plan on an eligible card, then Review drafts. The coach
+   still sends from their own email app.
+5. The original roster trend still shows the raw first-to-latest change.
    The bullpen flag is separate and compares like with like.
 
 HOW THE FLAG WORKS

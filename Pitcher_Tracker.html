@@ -7,6 +7,8 @@ main{width:min(1060px,calc(100% - 32px));margin:auto;padding:30px 0}h1{margin:4p
 button,select,input::file-selector-button{font:inherit;background:#243b42;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 10px;cursor:pointer}button.primary,input::file-selector-button{background:var(--green);color:#15270f;font-weight:750}a{color:var(--green)}:focus-visible{outline:2px solid white;outline-offset:2px}.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:left;border-bottom:1px solid var(--line);padding:7px 10px}td:first-child,th:first-child{padding-left:0}th{color:var(--muted)}.up{color:var(--green)}.down{color:var(--red)}.warn{color:var(--gold)}.notable{color:#ffc28c;font-weight:700}.high{color:var(--red);font-weight:800}.severity{white-space:normal;min-width:180px}svg{width:100%;height:auto;max-height:210px;display:block;margin:8px 0;color:var(--green)}summary{cursor:pointer}ul{padding-left:22px}code{overflow-wrap:anywhere}@media(max-width:560px){section{padding:12px}main{padding-top:18px}.bar label{max-width:100%}input[type=file]{width:100%}}
 .plan-form{display:grid;gap:8px}.plan-form[hidden]{display:none}.plan-form input:not([type=file]),textarea{font:inherit;color:var(--ink);background:#15272e;border:1px solid var(--line);border-radius:7px;padding:7px 9px;max-width:100%}textarea{display:block;width:100%;resize:vertical}.plan-form input[type=file]{width:100%}.draft-label{display:block;margin-top:12px}.plan-entry{padding:5px 0}.plan-entry strong{overflow-wrap:anywhere}.review-note{white-space:normal;min-width:145px}.review-choice{max-width:255px}
 .email-card{display:grid;gap:6px;padding:12px;margin-top:10px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}.email-card h3,.email-card p{margin:0}.email-card input[type=email]{width:min(100%,380px);padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#15272e;color:var(--ink);font:inherit}.email-consent{display:flex;align-items:baseline;gap:6px}.email-link{background:var(--green);color:#15270f;border-radius:7px;padding:7px 10px;font-weight:750}.email-link[hidden]{display:none}
+
+.inbox-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.inbox-heading .eyebrow{margin:0 0 2px}.inbox-heading h2{font-size:clamp(24px,4vw,33px);margin:0}.inbox-badge{font-size:13px;border:1px solid var(--line);padding:3px 8px;border-radius:100px;color:var(--muted)}.inbox-toolbar{margin-top:12px}.inbox-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:13px 0 6px}.inbox-stat{border:1px solid var(--line);border-radius:9px;background:#15272e;padding:8px 10px}.inbox-stat strong{display:block;font-size:25px;line-height:1.1}.inbox-stat span{font-size:13px;line-height:1.3}.inbox-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:9px}.inbox-card{min-width:0;overflow-wrap:anywhere;background:#15272e;border:1px solid var(--line);border-left:3px solid var(--line);border-radius:9px;padding:10px 12px}.inbox-card[data-state="flagged"]{border-left-color:var(--red)}.inbox-card[data-state="ungraded"]{border-left-color:var(--gold)}.inbox-card h3{font-size:18px;margin:0}.inbox-card .bar{margin-top:8px}.inbox-card select,.inbox-toolbar select{max-width:100%}.inbox-card a{font-size:14px}.inbox-card p{margin:4px 0}
 </style></head>
 <body><main>
 <header><div class="eyebrow">Spin Analytics / roster dashboard</div><h1>Pitcher Tracker</h1><p class="muted">Compare bullpen velocity and spin across dates. Files are read on this device; nothing is sent to a server.</p></header>
@@ -16,18 +18,32 @@ button,select,input::file-selector-button{font:inherit;background:#243b42;color:
 <p class="muted">Use <code>athlete,date,pitch,velocity,spin</code> in the CSV, or name a single-athlete file <code>Athlete Name__YYYY-MM-DD.csv</code> and keep the old <code>pitch,velocity,spin</code> header. Optional: <code>pitch_type,session,effort_pct,athlete_id</code>.</p>
 <div class="bar"><label><input id="remember" type="checkbox"> Remember real roster in this browser</label><button id="clear" type="button">Clear real roster…</button><a href="Single_Session.html">Single-session recap</a><a href="templates/bullpen.csv" download>Download CSV template</a></div>
 <p id="import" role="status" class="muted">No files imported.</p><p id="identity-notice" class="muted" hidden></p><details id="issues"><summary id="issueCount">Import notes</summary><ul id="issueList"></ul></details></section>
-<section><h2>2. Compare pitchers</h2><div class="bar"><label>Pitch type <select id="type"></select></label><span id="mode" class="muted"></span></div><div class="scroll"><table><thead><tr><th>Pitcher</th><th>Dates</th><th>First avg</th><th>Latest avg</th><th>Velo change</th><th>Spin change</th><th>Raw trend</th><th>Latest effort</th><th>Latest bullpen flag</th></tr></thead><tbody id="roster"></tbody></table></div>
+
+<section id="coach-inbox">
+<div class="inbox-heading"><div><p class="eyebrow">Coach workflow</p><h2>2. Coach Inbox</h2></div><span id="inbox-mode" class="inbox-badge"></span></div>
+<p class="muted">See who needs attention after the latest imported outing for each pitcher. Choose a pitch type to compare like with like.</p>
+<div class="bar inbox-toolbar">
+<label>Pitch type <select id="inbox-type"></select></label>
+<label>Show <select id="inbox-filter"><option value="attention">Needs attention</option><option value="flagged">Velocity flags</option><option value="ungraded">Needs review</option><option value="all">All pitchers</option></select></label>
+<a id="inbox-drafts" href="#review-drafts">Review drafts</a>
+</div>
+<div id="inbox-summary" class="inbox-summary"></div>
+<p id="inbox-status" role="status" class="muted"></p>
+<div id="inbox-cards" class="inbox-cards"></div>
+<p class="muted"><small>Flags compare velocity at similar effort, not readiness or health. All plans require a coach’s choice; email stays manual.</small></p>
+</section>
+<section><h2>3. Compare pitchers</h2><div class="bar"><label>Pitch type <select id="type"></select></label><span id="mode" class="muted"></span></div><div class="scroll"><table><thead><tr><th>Pitcher</th><th>Dates</th><th>First avg</th><th>Latest avg</th><th>Velo change</th><th>Spin change</th><th>Raw trend</th><th>Latest effort</th><th>Latest bullpen flag</th></tr></thead><tbody id="roster"></tbody></table></div>
 <p class="muted">Velo up or down means the latest daily average differs from the first by at least 0.5 mph. Compare the same pitch type and similar workloads. Spin isn’t graded, and velo alone doesn’t establish overall improvement.</p></section>
-<section><h2>3. See a pitcher’s history</h2><div class="bar"><label>Pitcher <select id="athlete"></select></label><label>Plot <select id="metric"><option value="velo">Average velocity</option><option value="spin">Average spin</option></select></label></div>
+<section id="pitcher-history"><h2>4. See a pitcher’s history</h2><div class="bar"><label>Pitcher <select id="athlete"></select></label><label>Plot <select id="metric"><option value="velo">Average velocity</option><option value="spin">Average spin</option></select></label></div>
 <p id="detail" class="muted"></p><svg id="chart" viewBox="0 0 620 176" role="img" aria-label="Average by session date"></svg>
 <div class="scroll"><table><thead><tr><th>Date</th><th>Usable pitches</th><th>Avg velo</th><th>Peak velo</th><th>Avg spin</th><th>Velo vs previous date</th></tr></thead><tbody id="history"></tbody></table></div></section>
-<section><h2>4. Bullpen effort &amp; severity</h2>
+<section><h2>5. Bullpen effort &amp; severity</h2>
 <p class="muted">Perceived effort is read from the CSV’s <code>effort_pct</code> column. Select one pitch type to see velocity flags. If effort is missing or conflicting, the velocity trend still appears but the bullpen isn’t graded.</p>
 <div class="scroll"><table><thead><tr><th>Date / session</th><th>Usable pitches</th><th>Average velo</th><th>Perceived effort (CSV)</th><th>Similar-effort baseline</th><th>Velo vs baseline</th><th>Velocity flag</th></tr></thead><tbody id="pens"></tbody></table></div>
 <p class="muted">Baseline: median of up to three earlier outings on distinct dates, within 10 effort percentage points, with at least five usable pitches each. A flag needs two baseline dates and five usable pitches in the current bullpen.</p>
 <small>Drop thresholds: mild ≥0.5 mph, notable ≥1.0 mph, high ≥2.0 mph. These are review flags, not coaching, health, or talent grades.</small></section>
 
-<section><h2>5. Coach practice plans</h2>
+<section id="coach-plans"><h2>6. Coach practice plans</h2>
 <p class="muted">Save up to three options per flag. For a larger drop you can save a lower-intensity option and choose it after checking in with the player. Plans are stored in this browser; use a trusted device.</p>
 <form id="plan-form" class="plan-form">
 <div class="bar"><label>Flag <select id="plan-tier"><option>No flag</option><option>Mild</option><option>Notable</option><option>High</option></select></label>
@@ -41,7 +57,7 @@ button,select,input::file-selector-button{font:inherit;background:#243b42;color:
 <p id="plan-status" class="muted" role="status"></p>
 <div id="plan-library"></div>
 </section>
-<section id="contact-section"><h2>6. Saved roster emails</h2>
+<section id="contact-section"><h2>7. Saved roster emails</h2>
 <p class="muted">Save addresses only on a trusted browser profile and with the player’s permission. Addresses stay with this browser’s remembered roster; nothing syncs or sends automatically.</p>
 <p id="contact-info" class="muted"></p>
 <form id="contact-form" class="plan-form" autocomplete="off">
@@ -53,7 +69,7 @@ button,select,input::file-selector-button{font:inherit;background:#243b42;color:
 <p id="contact-status" class="muted" role="status"></p>
 <div id="contact-list"></div>
 </section>
-<section><h2>7. Review and draft</h2>
+<section id="review-drafts"><h2>8. Review and draft</h2>
 <p class="muted">Choose a named pitch type above. Only a graded, unambiguous latest date gets plan options. Selecting a plan here is a coach decision. Spin Analytics does not send automatically.</p>
 <p id="review-context" class="muted"></p>
 <div class="scroll"><table><thead><tr><th scope="col">Pitcher</th><th scope="col">Latest date</th><th scope="col">Velocity review</th><th scope="col">Choose a plan</th></tr></thead><tbody id="review-roster"></tbody></table></div>
@@ -294,7 +310,7 @@ function plot(allDays,metric){
   const ends=span?[days[0],days.at(-1)]:[days[0]];
   ends.forEach(d=>node('text',{x:x(d),y:161,'text-anchor':'middle',fill:'#bdd0d2','font-size':12},d.date));
 }
-function render(){
+function render(preferredType){
   const rows=showSample?demoRows():realRows;
   $('real').hidden=!showSample;
   $('mode').textContent=showSample?'Synthetic sample roster':realRows.length?'Your imported roster':'No roster loaded';
@@ -302,6 +318,7 @@ function render(){
   const typeItems=[['','All pitch types'],...[...types].sort((a,b)=>a[1].localeCompare(b[1]))];
   if(rows.some(r=>!r.type))typeItems.push([UNTAGGED,'Untagged (only compare if same pitch type)']);
   opts('type',typeItems);
+  if(typeof preferredType==='string'&&typeItems.some(([key])=>key===preferredType))$('type').value=preferredType;
   const type=$('type').value, pens=penStats(rows,type);
   const identities=rosterIdentity(rows),roster=stats(rows,type);
   const label=p=>identities.get(p.key)?.label??p.name;
@@ -327,6 +344,7 @@ function render(){
   }));
   renderContacts(identities);
   renderCoach(rows,pens,type);
+  renderInbox(pens,type,typeItems);
   $('import').textContent=message;
   $('issues').hidden=!notes.length;
   $('issueCount').textContent=notes.length+' import note'+(notes.length===1?'':'s');
@@ -335,6 +353,7 @@ function render(){
 }
 $('files').addEventListener('change',async e=>{
   const files=[...e.target.files];if(!files.length||pending)return;
+  const priorType=$('type').value;
   selections.clear();emailEntries.clear();pending=true;$('files').disabled=true;showSample=false;notes=[];render();
   let count=0,dupes=0,trackmanFiles=0;const speed=$('trackman-speed').value||'mph';
   for(const f of files){
@@ -345,7 +364,7 @@ $('files').addEventListener('change',async e=>{
     }catch(err){notes.push(f.name+': '+err.message)}
   }
   message='Added '+count+' usable pitches from '+files.length+' file(s). '+dupes+' identical duplicates skipped. '+notes.length+' note(s).'+(trackmanFiles?' '+trackmanFiles+' TrackMan file(s), release speed read as '+({kmh:'km/h',ms:'m/s'}[speed]??'mph')+'.':'');
-  e.target.value='';$('files').disabled=false;pending=false;persist();render();
+  e.target.value='';$('files').disabled=false;pending=false;persist();render(priorType);
 });
 $('sample').addEventListener('click',()=>{showSample=true;render()});
 $('real').addEventListener('click',()=>{showSample=false;render()});
@@ -454,9 +473,11 @@ function draftPreview(){
   }
   $('plan-preview').value=(drafts.length&&showSample?'SYNTHETIC SAMPLE ROSTER · NOT FOR SHARING\n\n':'')+drafts.join('\n\n──────────\n\n');
   $('draft-count').textContent=drafts.length?drafts.length+' draft'+(drafts.length===1?'':'s')+' ready to review. Nothing sent.':'No plans selected.';
+  $('inbox-drafts').textContent='Review drafts'+(drafts.length?' ('+drafts.length+')':'');
   renderEmailDrafts(selected);
 }
 function renderCoach(rows,pens,type){
+  coachPlanControls.clear();
   const scope=JSON.stringify([showSample,type]);
   if(scope!==reviewScope){reviewScope=scope;selections.clear();emailEntries.clear()}
   review=planReview(rows,pens,type);
@@ -466,15 +487,8 @@ function renderCoach(rows,pens,type){
     const status=p.reason?'Needs review: '+p.reason:p.tier+' · '+p.effort+'% effort';
     tableRow(tr,[p.label,p.date,[status,'review-note'+(p.reason?' warn':'')]]);
     const td=create('td'),choices=p.tier?plans.filter(x=>x.tier===p.tier):[];
-    if(choices.length){
-      const select=create('select','','review-choice');
-      select.setAttribute('aria-label','Practice plan for '+p.label);
-      select.append(create('option','Choose a plan…'));select.children[0].value='';
-      for(const plan of choices){const opt=create('option',plan.name);opt.value=plan.id;select.append(opt)}
-      select.value=choices.some(x=>x.id===selections.get(p.key))?selections.get(p.key):'';
-      select.addEventListener('change',()=>{if(select.value)selections.set(p.key,select.value);else selections.delete(p.key);draftPreview()});
-      td.append(select);
-    }else td.textContent=p.tier?'No saved '+p.tier.toLowerCase()+' plans':'Hold for coach review';
+    if(choices.length)td.append(planChoice(p,choices,coachPlanControls,'Practice plan for '));
+    else td.textContent=p.tier?'No saved '+p.tier.toLowerCase()+' plans':'Hold for coach review';
     tr.append(td);return tr;
   }));
   renderPlanLibrary();draftPreview();
@@ -669,6 +683,96 @@ function renderEmailDrafts(selected){
     holder.append(item);update();
   }
 }
+
+
+const coachPlanControls=new Map(),inboxPlanControls=new Map();
+function planChoice(player,choices,controls,label){
+  const select=create('select','','review-choice');
+  select.setAttribute('aria-label',label+player.label);
+  select.append(create('option','Choose a plan…'));select.children[0].value='';
+  for(const item of choices){const o=create('option',item.name);o.value=item.id;select.append(o)}
+  select.value=choices.some(item=>item.id===selections.get(player.key))?selections.get(player.key):'';
+  controls.set(player.key,select);
+  select.addEventListener('change',()=>{
+    if(select.value)selections.set(player.key,select.value);else selections.delete(player.key);
+    for(const map of [coachPlanControls,inboxPlanControls]){
+      const other=map.get(player.key);
+      if(other&&other!==select)other.value=select.value;
+    }
+    draftPreview();
+  });
+  return select;
+}
+function inboxEntries(people,pens,type){
+  const rank={High:0,Notable:1,Mild:2};
+  if(!type||type===UNTAGGED)return [];
+  return people.map(player=>{
+    const pen=pens.get(player.key)?.at(-1);
+    const state=player.reason?'ungraded':player.tier==='No flag'?'routine':'flagged';
+    return {player,pen:pen?.date===player.date?pen:null,state,order:rank[player.tier]??(state==='ungraded'?3:4)};
+  }).sort((a,b)=>a.order-b.order||b.player.date.localeCompare(a.player.date)||a.player.label.localeCompare(b.player.label));
+}
+function renderInbox(pens,type,typeItems){
+  inboxPlanControls.clear();
+  const named=typeItems.filter(([key])=>key&&key!==UNTAGGED);
+  opts('inbox-type',[['','Choose a pitch type'],...named]);
+  $('inbox-type').value=named.some(([key])=>key===type)?type:'';
+  $('inbox-type').disabled=!named.length||pending;
+  $('inbox-mode').textContent=showSample?'Synthetic sample':review.length?'Imported roster':'No roster loaded';
+  const rows=pending?[]:inboxEntries(review,pens,type);
+  const filter=$('inbox-filter').value||'attention';
+  $('inbox-filter').disabled=!rows.length;
+  const states=[['flagged','Velocity flags','down'],['ungraded','Needs review','warn'],['routine','No drop flagged','up']];
+  $('inbox-summary').replaceChildren(...(rows.length?states.map(([state,label,cls])=>{
+    const stat=create('div','','inbox-stat');
+    stat.append(create('strong',String(rows.filter(x=>x.state===state).length),cls),create('span',label));
+    return stat;
+  }):[]));
+  const visible=rows.filter(x=>filter==='all'||(filter==='attention'?x.state!=='routine':x.state===filter));
+  $('inbox-status').textContent=pending?'Reading CSVs…':
+    !review.length?'Upload a CSV above or try the sample roster.':
+    !named.length?'No named pitch types found. Check the pitch-type column in your CSV. The app won’t grade mixed or untagged pitches.':
+    !rows.length?'Choose a named pitch type to review the roster.':
+    !visible.length&&filter==='attention'?'No flags or missing grades for this pitch type. Select All pitchers to see the graded outings.':
+    !visible.length?'No pitchers in this view.':
+    'Showing '+visible.length+' of '+rows.length+' pitchers · latest imported outing per pitcher';
+  $('inbox-cards').replaceChildren(...visible.map(({player,pen,state})=>{
+    const card=create('article','','inbox-card');card.setAttribute('data-state',state);
+    const flag=state==='ungraded'?'Needs review':state==='routine'?'No drop flagged':player.tier+' velocity flag';
+    const color=state==='ungraded'?'warn':state==='routine'?'up':'down';
+    card.append(create('h3',player.label),create('p',flag+' · '+player.date,color));
+    if(state==='ungraded')card.append(create('p',player.reason+'. No plan suggested.','muted'));
+    else if(pen){
+      const delta=pen.delta;
+      const shift=delta<0?mph(-delta)+' below':delta>0?mph(delta)+' above':'At';
+      card.append(create('p',mph(pen.velo)+' at '+pen.effort+'% effort · '+shift+' the '+mph(pen.baseline)+' similar-effort baseline.'));
+      card.append(create('p','Baseline: '+pen.baselineCount+' earlier dates. Current outing: '+pen.n+' usable pitches.','muted'));
+    }
+    const actions=create('div','','bar');
+    if(state!=='ungraded'){
+      const choices=plans.filter(x=>x.tier===player.tier);
+      if(choices.length)actions.append(planChoice(player,choices,inboxPlanControls,'Inbox plan for '));
+      else{
+        const add=create('a','Add a '+player.tier.toLowerCase()+' plan');
+        add.setAttribute('href','#coach-plans');actions.append(add);
+      }
+    }
+    const history=create('a','Pitcher history');
+    history.setAttribute('href','#pitcher-history');
+    history.setAttribute('aria-label','Pitcher history for '+player.label);
+    history.addEventListener('click',()=>{
+      const exists=Array.from($('athlete').children).some(x=>x.value===player.key);
+      if(!exists){
+        // A latest outing can lack this pitch type entirely; show full history instead.
+        $('type').value='';render();
+      }
+      $('athlete').value=player.key;render();
+    });
+    actions.append(history);card.append(actions);return card;
+  }));
+}
+$('inbox-type').addEventListener('change',()=>{$('type').value=$('inbox-type').value;render()});
+$('inbox-filter').addEventListener('change',render);
 
 loadPlans();
 render();
