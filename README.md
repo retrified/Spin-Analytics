@@ -45,6 +45,15 @@ files with different units in separate batches. This choice never changes
 native Spin Analytics CSVs, which use mph. If the CSV has no `effort_pct`,
 trends still work, but effort-based grades are withheld.
 
+TrackMan profiles are grouped by the exported `PitcherId` and `PitcherTeam`
+when present, not merged by display name. A consistent ID and team keep
+spelling variants together; different IDs or team codes stay separate.
+ID-less TrackMan rows still show name-based trends, but practice-plan drafts
+are held when the ID is absent or a name matches multiple roster entries.
+An exported ID is not a universal identifier. Check the source records before
+correcting or joining them. If upgrading a saved roster imported with an older
+version, clear it and re-import the original files to restore TrackMan IDs.
+
 Summary PDFs and leaderboards are not pitch-by-pitch CSV exports. See the
 [TrackMan V3 field glossary](https://support.trackmanbaseball.com/hc/en-us/articles/5089413493787-Radar-Glossary-Of-V3-Terms).
 

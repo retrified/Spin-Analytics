@@ -15,7 +15,7 @@ button,select,input::file-selector-button{font:inherit;background:#243b42;color:
 <p class="muted">Upload TrackMan pitch-by-pitch CSVs as exported. Pick their release speed units before importing; standard Spin Analytics files always use mph. Import separate batches if the units differ.</p>
 <p class="muted">Use <code>athlete,date,pitch,velocity,spin</code> in the CSV, or name a single-athlete file <code>Athlete Name__YYYY-MM-DD.csv</code> and keep the old <code>pitch,velocity,spin</code> header. Optional: <code>pitch_type,session,effort_pct</code>.</p>
 <div class="bar"><label><input id="remember" type="checkbox"> Remember real roster in this browser</label><button id="clear" type="button">Clear real roster…</button><a href="Single_Session.html">Single-session recap</a><a href="templates/bullpen.csv" download>Download CSV template</a></div>
-<p id="import" role="status" class="muted">No files imported.</p><details id="issues"><summary id="issueCount">Import notes</summary><ul id="issueList"></ul></details></section>
+<p id="import" role="status" class="muted">No files imported.</p><p id="identity-notice" class="muted" hidden></p><details id="issues"><summary id="issueCount">Import notes</summary><ul id="issueList"></ul></details></section>
 <section><h2>2. Compare pitchers</h2><div class="bar"><label>Pitch type <select id="type"></select></label><span id="mode" class="muted"></span></div><div class="scroll"><table><thead><tr><th>Pitcher</th><th>Dates</th><th>First avg</th><th>Latest avg</th><th>Velo change</th><th>Spin change</th><th>Raw trend</th><th>Latest effort</th><th>Latest bullpen flag</th></tr></thead><tbody id="roster"></tbody></table></div>
 <p class="muted">Velo up or down means the latest daily average differs from the first by at least 0.5 mph. Compare the same pitch type and similar workloads. Spin isn’t graded, and velo alone doesn’t establish overall improvement.</p></section>
 <section><h2>3. See a pitcher’s history</h2><div class="bar"><label>Pitcher <select id="athlete"></select></label><label>Plot <select id="metric"><option value="velo">Average velocity</option><option value="spin">Average spin</option></select></label></div>
@@ -52,6 +52,7 @@ button,select,input::file-selector-button{font:inherit;background:#243b42;color:
 </section>
 </main><script>
 const KEY='spin-analytics-pitcher-tracker-v2';
+const ROSTER_SCHEMA=3;
 const HEADER='athlete,date,pitch,velocity,spin,pitch_type,session,effort_pct';
 const UNTAGGED='__untagged__';
 const SAMPLE=[
@@ -119,11 +120,30 @@ function parseFile(raw,name,trackmanSpeed='mph'){
     if(!effortOK)flags.push(label+': effort must be a whole number from 1 to 100; pitch kept without this effort.');
     const type=trackman?typeName(first('pitch_type','taggedpitchtype','tagged_pitch_type','autopitchtype','auto_pitch_type')):get('type');
     const session=trackman?first('session','session_id','sessionid','gameuid','gameid','localdatetime'):get('session');
-    rows.push({athlete,date,pitch,velo,spin,type,session,effort:effortOK?effort:null});
+    const source=trackman?{kind:'trackman',id:first('pitcherid','pitcher_id'),team:first('pitcherteam','pitcher_team')}:null;
+    rows.push({athlete,date,pitch,velo,spin,type,session,effort:effortOK?effort:null,...(source?{source}:{})});
   });
   return {rows,flags,trackman};
 }
-const pitchKey=r=>JSON.stringify([norm(r.athlete),r.date,norm(r.session),r.pitch]);
+// A TrackMan identifier is source evidence, not a cross-team or cross-provider identity.
+const athleteKey=r=>r.source?.kind==='trackman'?
+  'TrackMan:'+JSON.stringify([norm(r.source.team),r.source.id?'id':'name',r.source.id||norm(r.athlete)]):norm(r.athlete);
+function rosterIdentity(rows){
+  const people=new Map(),aliases=new Map();
+  for(const r of rows){
+    const key=athleteKey(r),alias=norm(r.athlete);
+    if(!people.has(key)||r.date>people.get(key).date)people.set(key,{key,name:r.athlete,date:r.date,source:r.source,collision:false});
+    if(!aliases.has(alias))aliases.set(alias,new Set());
+    aliases.get(alias).add(key);
+  }
+  for(const keys of aliases.values())if(keys.size>1)for(const key of keys)people.get(key).collision=true;
+  for(const p of people.values()){
+    if(p.source)p.label=p.name+' ('+[p.source.team,p.source.id?'ID '+p.source.id:'no TrackMan ID'].filter(Boolean).join(' · ')+')';
+    else p.label=p.name+(p.collision?' (name only)':'');
+  }
+  return people;
+}
+const pitchKey=r=>JSON.stringify([athleteKey(r),r.date,norm(r.session),r.pitch]);
 function merge(existing,incoming){
   const map=new Map(existing.map(r=>[pitchKey(r),r])),flags=[];let count=0,duplicates=0;
   for(const r of incoming){const k=pitchKey(r),old=map.get(k);
@@ -141,7 +161,7 @@ const typeMatch=(r,type)=>!type||(type===UNTAGGED?!norm(r.type):norm(r.type)===t
 function stats(rows,type=''){
   const roster=new Map();
   for(const r of rows){if(!typeMatch(r,type))continue;
-    const key=norm(r.athlete);
+    const key=athleteKey(r);
     if(!roster.has(key))roster.set(key,{key,name:r.athlete,dates:new Map()});
     const player=roster.get(key), a=player.dates.get(r.date)||{date:r.date,n:0,velo:0,spin:0,spinN:0,max:0};
     a.n++;a.velo+=r.velo;if(Number.isFinite(r.spin)){a.spin+=r.spin;a.spinN++}a.max=Math.max(a.max,r.velo);player.dates.set(r.date,a);
@@ -158,11 +178,11 @@ function demoRows(){
   const ex=[...SAMPLE,['Jordan Lee','2027-01-26',[[88,2280],[89,2320],[90,2360]]]];
   return ex.flatMap(([athlete,date,pitches],j)=>[...pitches,...pitches].map(([velo,spin],i)=>({athlete,date,pitch:i+1,velo:velo+(i<3?-.1:.1),spin,type:'Four-seam',session:'',effort:effort[j]})));
 }
-const penKey=r=>JSON.stringify([norm(r.athlete),r.date,norm(r.session)]);
+const penKey=r=>JSON.stringify([athleteKey(r),r.date,norm(r.session)]);
 function penStats(rows,type){
   const groups=new Map(),byAthlete=new Map();
   for(const r of rows){
-    const k=penKey(r), s=groups.get(k)??{key:k,athlete:norm(r.athlete),date:r.date,session:r.session,n:0,velo:0,efforts:new Set()};
+    const k=penKey(r), s=groups.get(k)??{key:k,athlete:athleteKey(r),date:r.date,session:r.session,n:0,velo:0,efforts:new Set()};
     for(const v of r.effortValues??[r.effort])if(Number.isInteger(v)&&v>=1&&v<=100)s.efforts.add(v);
     if(typeMatch(r,type)){s.n++;s.velo+=r.velo}
     groups.set(k,s);
@@ -202,10 +222,10 @@ function penStats(rows,type){
   return byAthlete;
 }
 const $=id=>document.getElementById(id);
-let realRows=[],showSample=false,notes=[],message='No files imported.',pending=false;
-try{const saved=localStorage.getItem(KEY);if(saved){const v=JSON.parse(saved);realRows=Array.isArray(v)?v:v.rows;$('remember').checked=true;message='Saved roster loaded. '+realRows.length+' usable pitches.'}}catch{message='Local saving is unavailable. You can still re-import your source files.'}
+let realRows=[],showSample=false,notes=[],message='No files imported.',pending=false,legacyRoster=false;
+try{const saved=localStorage.getItem(KEY);if(saved){const v=JSON.parse(saved);realRows=Array.isArray(v)?v:v.rows;$('remember').checked=true;legacyRoster=realRows.length>0&&(v.rosterSchema!==ROSTER_SCHEMA||v.legacyRoster===true);message='Saved roster loaded. '+realRows.length+' usable pitches.'}}catch{message='Local saving is unavailable. You can still re-import your source files.'}
 function persist(){
-  try{if($('remember').checked)localStorage.setItem(KEY,JSON.stringify({rows:realRows}));else localStorage.removeItem(KEY)}
+  try{if($('remember').checked)localStorage.setItem(KEY,JSON.stringify({rosterSchema:ROSTER_SCHEMA,legacyRoster,rows:realRows}));else localStorage.removeItem(KEY)}
   catch{message+=' Local saving failed in this browser; keep and re-import your CSVs.';$('remember').checked=false}
 }
 function create(tag,text='',cls=''){const el=document.createElement(tag);el.textContent=text;if(cls)el.className=cls;return el}
@@ -243,13 +263,20 @@ function render(){
   if(rows.some(r=>!r.type))typeItems.push([UNTAGGED,'Untagged (only compare if same pitch type)']);
   opts('type',typeItems);
   const type=$('type').value, pens=penStats(rows,type);
-  const roster=stats(rows,type);
-  opts('athlete',roster.length?roster.map(p=>[p.key,p.name]):[['','No pitcher']]);
-  const trs=roster.map(p=>{const tr=create('tr');const cls=p.signal==='Velo up'?'up':p.signal==='Velo down'?'down':'muted';const last=pens.get(p.key)?.at(-1);tableRow(tr,[p.name,p.days.length,mph(p.days[0].velo),mph(p.days.at(-1).velo),[signed(p.delta,mph),cls],signed(p.spinDelta,rpm),[p.signal,cls],last?.effort==null?'—':last.effort+'%',[last?.flag??'—',(last?.level??'muted')+' severity']]);return tr});
+  const identities=rosterIdentity(rows),roster=stats(rows,type);
+  const label=p=>identities.get(p.key)?.label??p.name;
+  const uncertain=[...identities.values()].filter(p=>p.collision||(p.source&&!p.source.id)).length;
+  const identityNotes=[];
+  if(uncertain)identityNotes.push(uncertain+' roster entries need identity review. Check the original player IDs and team codes before sharing a plan.');
+  if(legacyRoster&&!showSample)identityNotes.push('If this saved roster includes older TrackMan imports, clear it and re-import the original files to restore pitcher IDs.');
+  $('identity-notice').hidden=!identityNotes.length;
+  $('identity-notice').textContent=identityNotes.join(' ');
+  opts('athlete',roster.length?roster.map(p=>[p.key,label(p)]):[['','No pitcher']]);
+  const trs=roster.map(p=>{const tr=create('tr');const cls=p.signal==='Velo up'?'up':p.signal==='Velo down'?'down':'muted';const last=pens.get(p.key)?.at(-1);tableRow(tr,[label(p),p.days.length,mph(p.days[0].velo),mph(p.days.at(-1).velo),[signed(p.delta,mph),cls],signed(p.spinDelta,rpm),[p.signal,cls],last?.effort==null?'—':last.effort+'%',[last?.flag??'—',(last?.level??'muted')+' severity']]);return tr});
   $('roster').replaceChildren(...trs);
   const p=roster.find(x=>x.key===$('athlete').value);
   const days=p?.days??[];
-  $('detail').textContent=p?p.name+' · '+days.length+' date'+(days.length===1?'':'s')+' · '+days.reduce((a,d)=>a+d.n,0)+' usable pitches':'Import CSVs or load the sample roster to start.';
+  $('detail').textContent=p?label(p)+' · '+days.length+' date'+(days.length===1?'':'s')+' · '+days.reduce((a,d)=>a+d.n,0)+' usable pitches':'Import CSVs or load the sample roster to start.';
   $('history').replaceChildren(...days.map((d,i)=>{const tr=create('tr');tableRow(tr,[d.date,d.n,mph(d.velo),mph(d.max),rpm(d.spin),signed(i?d.velo-days[i-1].velo:null,mph)]);return tr}));
   plot(days,$('metric').value);
   $('pens').replaceChildren(...(pens.get(p?.key)??[]).slice().reverse().map(s=>{
@@ -283,7 +310,7 @@ $('sample').addEventListener('click',()=>{showSample=true;render()});
 $('real').addEventListener('click',()=>{showSample=false;render()});
 $('type').addEventListener('change',render);$('athlete').addEventListener('change',render);$('metric').addEventListener('change',render);
 $('remember').addEventListener('change',()=>{message=$('remember').checked?'Saving the real roster in this browser.':'Local saving turned off. Original CSVs are unchanged.';persist();render()});
-$('clear').addEventListener('click',()=>{if(pending||!confirm('Clear the real roster from this tool? Original CSVs are unchanged.'))return;selections.clear();emailEntries.clear();realRows=[];notes=[];message='Real roster cleared.';persist();render()});
+$('clear').addEventListener('click',()=>{if(pending||!confirm('Clear the real roster from this tool? Original CSVs are unchanged.'))return;selections.clear();emailEntries.clear();realRows=[];legacyRoster=false;notes=[];message='Real roster cleared.';persist();render()});
 
 const PLAN_KEY='spin-analytics-coach-plans-v1';
 const PLAN_TIERS=['No flag','Mild','Notable','High'];
@@ -317,20 +344,24 @@ function resetPlanForm(){
   $('plan-save').textContent='Save plan';$('plan-cancel').hidden=true;
 }
 function planReview(rows,pens,type){
+  const identities=rosterIdentity(rows);
   // Do not use an old flag when the selected pitch is absent from newer data.
   const latest=new Map();
   for(const r of rows){
-    const k=norm(r.athlete),item=latest.get(k);
+    const k=athleteKey(r),item=latest.get(k);
     if(!item||r.date>item.date)latest.set(k,{key:k,name:r.athlete,date:r.date,sessions:new Set([r.session])});
     else if(r.date===item.date)item.sessions.add(r.session);
   }
   return [...latest.values()].sort((a,b)=>a.name.localeCompare(b.name)).map(p=>{
     const last=pens.get(p.key)?.at(-1);
-    const reason=!type||type===UNTAGGED?'Select a named pitch type':
+    const identity=identities.get(p.key);
+    const reason=identity.collision?'Name matches multiple roster entries':
+      identity.source&&!identity.source.id?'TrackMan pitcher ID is missing':
+      !type||type===UNTAGGED?'Select a named pitch type':
       p.sessions.size>1?'Multiple sessions on latest date':
       !last||last.date!==p.date?'Selected pitch absent on latest date':
       !PLAN_TIERS.includes(last.flag)?last.flag:null;
-    return {...p,tier:reason?null:last.flag,reason,effort:last?.date===p.date?last.effort:null};
+    return {...p,label:identity.label,tier:reason?null:last.flag,reason,effort:last?.date===p.date?last.effort:null};
   });
 }
 function renderPlanLibrary(){
@@ -376,11 +407,11 @@ function renderCoach(rows,pens,type){
   $('review-roster').replaceChildren(...review.map(p=>{
     const tr=create('tr');
     const status=p.reason?'Needs review: '+p.reason:p.tier+' · '+p.effort+'% effort';
-    tableRow(tr,[p.name,p.date,[status,'review-note'+(p.reason?' warn':'')]]);
+    tableRow(tr,[p.label,p.date,[status,'review-note'+(p.reason?' warn':'')]]);
     const td=create('td'),choices=p.tier?plans.filter(x=>x.tier===p.tier):[];
     if(choices.length){
       const select=create('select','','review-choice');
-      select.setAttribute('aria-label','Practice plan for '+p.name);
+      select.setAttribute('aria-label','Practice plan for '+p.label);
       select.append(create('option','Choose a plan…'));select.children[0].value='';
       for(const plan of choices){const opt=create('option',plan.name);opt.value=plan.id;select.append(opt)}
       select.value=choices.some(x=>x.id===selections.get(p.key))?selections.get(p.key):'';

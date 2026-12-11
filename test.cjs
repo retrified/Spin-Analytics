@@ -79,10 +79,10 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   await file.handlers.change({target:file});
   assert.match(node('import').textContent,/Added 5 usable.+5 identical.+2 TrackMan/);
   node('type').value='four-seam';node('type').handlers.change();
-  node('athlete').value='rivera, alex';node('athlete').handlers.change();
+  node('athlete').value='TrackMan:'+JSON.stringify(['','name','rivera, alex']);node('athlete').handlers.change();
   assert.equal(node('history').children[0].children[4].textContent,'2,300 rpm');
   assert.equal(node('pens').children[0].children[6].textContent,'Effort not logged');
-  node('athlete').value='lee, jordan';node('athlete').handlers.change();
+  node('athlete').value='TrackMan:'+JSON.stringify(['','name','lee, jordan']);node('athlete').handlers.change();
   assert.equal(node('history').children[0].children[4].textContent,'—');
   node('metric').value='spin';node('metric').handlers.change();
 
@@ -153,5 +153,41 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   assert.match(node('email-intro').textContent,/Choose a plan/);
   assert.equal(node('email-drafts').children.length,0);
   console.log('Passed practice-plan email tests: single-recipient validation, safe message encoding, and long-draft fallback.');
+
+  const identityCSV=[
+    'PitchNo,Date,Pitcher,PitcherId,PitcherTeam,RelSpeed,SpinRate,TaggedPitchType,SessionId,effort_pct',
+    '1,2027-02-10,"Morgan, Avery",00101,T1,91,2300,Four-Seam,game,90',
+    '1,2027-02-10,"Morgan, Avery",00202,T2,85,2100,Four-Seam,game,90',
+    '1,2027-02-10,"Morgan, Avery",,T1,88,2100,Four-Seam,game,90',
+    '1,2027-02-11,"Morgan, A.",00101,T1,92,2350,Four-Seam,next,90',
+    '1,2027-02-11,"Morgan, A.",00101,T1,92,2350,Four-Seam,next,90',
+    '1,2027-02-12,"Different, Player",00101,T2,87,2150,Four-Seam,next,90'
+  ].join('\n');
+  run('const identityRows=parseFile('+JSON.stringify(identityCSV)+',"identities.csv").rows; const separated=merge([],identityRows);');
+  assert.deepEqual(report('identityRows.slice(0,3).map(r=>r.source.id)'),['00101','00202','']);
+  assert.equal(run('separated.count'),5);
+  assert.equal(run('separated.duplicates'),1);
+  assert.equal(run('separated.flags.length'),0);
+  assert.deepEqual(report("stats(separated.rows,'four-seam').map(p=>p.days.map(d=>d.velo))"),[[91,92],[87],[85],[88]]);
+  assert.deepEqual(report("Array.from(penStats(separated.rows,'four-seam').values()).map(s=>s.map(p=>p.velo))"),[[91,92],[85],[88],[87]]);
+  const identities=report('Array.from(rosterIdentity(separated.rows).values())');
+  assert.deepEqual(identities.map(i=>i.collision),[true,true,true,false]);
+  assert.equal(identities[0].label,'Morgan, A. (T1 · ID 00101)');
+  assert.equal(identities[1].label,'Morgan, Avery (T2 · ID 00202)');
+  const reviewById=report("planReview(separated.rows,penStats(separated.rows,'four-seam'),'four-seam')");
+  for(const row of reviewById.filter(p=>p.name.startsWith('Morgan'))){
+    assert.equal(row.tier,null);
+    assert.equal(row.reason,'Name matches multiple roster entries');
+  }
+  assert.equal(run("planReview([identityRows[2]],new Map(),'four-seam')[0].reason"),'TrackMan pitcher ID is missing');
+  assert.equal(run("planReview([identityRows[0],identityRows[3]],new Map(),'four-seam').length"),1);
+  run('realRows=[];showSample=false;render()');
+  file.files=[{name:'identity.csv',size:identityCSV.length,text:async()=>identityCSV}];
+  await file.handlers.change({target:file});
+  assert.match(node('identity-notice').textContent,/3 roster entries need identity review/);
+  assert.equal(node('roster').children.length,4);
+  assert.equal(node('review-roster').children.filter(tr=>tr.children[2].textContent.includes('Name matches multiple roster entries')).length,3);
+  assert.equal(node('email-drafts').children.length,0);
+  console.log('Passed TrackMan identity tests: distinct IDs and teams, alternate spellings, missing IDs, deduplication, and coach review holds.');
   console.log('Passed TrackMan and native import tests covering batch and combined demo import, original trends, effort parsing, invalid input, read-only effort, legacy storage migration, all severity levels, minimum sample, matching and duplicate dates.');
 })().catch(e=>{console.error(e);process.exit(1)});
