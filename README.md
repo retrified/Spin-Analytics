@@ -79,8 +79,24 @@ mail app with only the player's address, subject, and plan text. Review it
 there and press Send yourself. Spin Analytics does not send texts or emails
 or track delivery. If the email app doesn't open or the plan cannot be
 prefilled, select and copy the provided email text into your email app.
-Addresses and opt-in confirmations are not saved to browser storage.
-Email controls are disabled on the built-in synthetic sample roster.
+### Saved roster emails
+
+On a trusted browser profile, turn on **Remember real roster in this
+browser**, then open **Saved roster emails**. Select a player by ID, confirm
+their identity, email and opt-in, then save. Use the same entry to update the
+address, or **Remove saved email** to delete it. Saved emails don't sync, and
+clearing the roster or turning off Remember removes them from this browser.
+
+TrackMan requires both `PitcherId` and `PitcherTeam`. In a standard
+CSV, optionally add an `athlete_id` column and use the same unique text ID
+for that player across sessions. Don't reuse IDs for other players. No address
+is saved or prefilled on a name alone. Ambiguous matches and changed display
+names won't prefill an existing saved address. Reconfirm before saving again.
+
+Selecting a plan for a matching player prefills the address, but the coach
+still checks permission for each draft and sends in their own email app.
+Unsaved edits in the draft do not change the roster contact. Sample mode
+does not show or save contacts.
 
 Try **Show sample roster** and **Four-seam** to try plan selection for
 Jordan Lee. All sample-mode drafts are marked synthetic.
