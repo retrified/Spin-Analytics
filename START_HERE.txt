@@ -43,7 +43,10 @@ as one bullpen. The daily chart still pools same-day sessions.
 To correct effort, edit the original CSV, use Clear roster, then re-import
 all source CSVs. Clearing the roster never changes the source files.
 Toggle Remember to save the imported roster in this browser when local
-storage is available. Prior manual effort overrides no longer apply.
+storage is available. Check the save status below Import before reloading.
+If storage is full, the new pitches stay in this tab and the last saved
+roster stays unchanged. Keep the CSVs. Prior manual effort overrides no
+longer apply.
 Data is never sent to a server.
 
 VIDEO DEMO

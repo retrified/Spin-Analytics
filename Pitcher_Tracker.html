@@ -17,7 +17,7 @@ button,select,input::file-selector-button{font:inherit;background:#243b42;color:
 <p class="muted">Upload TrackMan pitch-by-pitch CSVs as exported. Pick their release speed units before importing; standard Spin Analytics files always use mph. Import separate batches if the units differ.</p>
 <p class="muted">Use <code>athlete,date,pitch,velocity,spin</code> in the CSV, or name a single-athlete file <code>Athlete Name__YYYY-MM-DD.csv</code> and keep the old <code>pitch,velocity,spin</code> header. Optional: <code>pitch_type,session,effort_pct,athlete_id</code>.</p>
 <div class="bar"><label><input id="remember" type="checkbox"> Remember real roster in this browser</label><button id="clear" type="button">Clear real roster…</button><a href="Single_Session.html">Single-session recap</a><a href="templates/bullpen.csv" download>Download CSV template</a></div>
-<p id="import" role="status" class="muted">No files imported.</p><p id="identity-notice" class="muted" hidden></p><details id="issues"><summary id="issueCount">Import notes</summary><ul id="issueList"></ul></details></section>
+<p id="import" role="status" class="muted">No files imported.</p><div class="bar"><p id="roster-save-status" role="status" class="muted"></p><button id="retry-roster-save" type="button" hidden>Retry roster save</button></div><p id="identity-notice" class="muted" hidden></p><details id="issues"><summary id="issueCount">Import notes</summary><ul id="issueList"></ul></details></section>
 
 <section id="coach-inbox">
 <div class="inbox-heading"><div><p class="eyebrow">Coach workflow</p><h2>2. Coach Inbox</h2></div><span id="inbox-mode" class="inbox-badge"></span></div>
@@ -255,34 +255,55 @@ function penStats(rows,type){
 }
 const $=id=>document.getElementById(id);
 let realRows=[],showSample=false,notes=[],message='No files imported.',pending=false,legacyRoster=false;
-let savedSnapshot=null, savedContacts=new Map();
+let savedSnapshot=null,savedRows=null,savedContacts=new Map(),saveFailure=null;
 try{
   const saved=localStorage.getItem(KEY);
   if(saved){
     const v=JSON.parse(saved);
     const rows=Array.isArray(v)?v:v.rows;
     if(!Array.isArray(rows))throw Error('Invalid saved roster.');
-    savedSnapshot=saved;realRows=rows;$('remember').checked=true;
+    savedSnapshot=saved;realRows=rows;savedRows=rows;$('remember').checked=true;
     legacyRoster=realRows.length>0&&(v.rosterSchema!==ROSTER_SCHEMA||v.legacyRoster===true);
     savedContacts=readContacts(v.contacts);
     message='Saved roster loaded. '+realRows.length+' usable pitches.';
   }
-}catch{message='Local saving is unavailable. You can still re-import your source files.'}
+}catch{saveFailure='load'}
 function snapshotCurrent(){
   try{return localStorage.getItem(KEY)===savedSnapshot}catch{return false}
 }
 function persist(contacts=savedContacts){
   try{
-    if(!snapshotCurrent())throw Error('Saved roster changed in another tab. Reload before editing it.');
+    if(localStorage.getItem(KEY)!==savedSnapshot){saveFailure='changed';renderSaveState();return false}
     if($('remember').checked){
       const next=JSON.stringify({rosterSchema:ROSTER_SCHEMA,legacyRoster,rows:realRows,contacts:[...contacts]});
-      localStorage.setItem(KEY,next);savedSnapshot=next;savedContacts=contacts;
-    }else{localStorage.removeItem(KEY);savedSnapshot=null;savedContacts=new Map()}
-    return true;
+      localStorage.setItem(KEY,next);savedSnapshot=next;savedRows=realRows;savedContacts=contacts;
+    }else{localStorage.removeItem(KEY);savedSnapshot=null;savedRows=null;savedContacts=new Map()}
+    saveFailure=null;renderSaveState();return true;
   }catch(e){
-    message+=' '+(e.message?.startsWith('Saved roster changed')?e.message:'Local saving failed; saved data may be unchanged.');
-    return false;
+    saveFailure=e.name==='QuotaExceededError'?'quota':'unavailable';
+    renderSaveState();return false;
   }
+}
+function renderSaveState(){
+  const keep=$('remember').checked,dirty=realRows.length>0&&realRows!==savedRows;
+  let detail;
+  if(saveFailure==='changed'){
+    detail='Saved roster changed outside this tab. Nothing was overwritten. '+(dirty?'This tab has unsaved pitches. Keep your source CSVs. ':'')+'Reload before saving again.';
+  }else if(saveFailure==='load'){
+    detail='Could not load the saved roster. Keep your source CSVs; you can still use them in this tab.';
+  }else if(saveFailure){
+    detail=saveFailure==='quota'?'Browser storage is full. ':'Browser storage is unavailable. ';
+    detail+='The previous saved roster was not changed. ';
+    if(dirty)detail+='The current pitches are only in this tab; keep your source CSVs before closing or reloading.';
+  }else if(keep){
+    detail=pending?'Importing pitches. The saved copy has not changed yet.':'Saved in this browser: '+(savedRows?.length??0).toLocaleString('en-US')+' usable pitches.';
+  }else{
+    detail='Roster saving is off. Imported pitches stay in this tab until you close or reload it.';
+  }
+  $('roster-save-status').textContent=detail;
+  $('roster-save-status').className=saveFailure?'warn':'muted';
+  $('retry-roster-save').hidden=!(keep&&dirty&&['quota','unavailable'].includes(saveFailure));
+  $('retry-roster-save').disabled=pending;
 }
 function create(tag,text='',cls=''){const el=document.createElement(tag);el.textContent=text;if(cls)el.className=cls;return el}
 function opts(id,items){const select=$(id),was=select.value;select.replaceChildren(...items.map(([v,t])=>{const o=create('option',t);o.value=v;return o}));if(items.some(x=>x[0]===was))select.value=was}
@@ -345,7 +366,7 @@ function render(preferredType){
   renderContacts(identities);
   renderCoach(rows,pens,type);
   renderInbox(pens,type,typeItems);
-  $('import').textContent=message;
+  $('import').textContent=message;renderSaveState();
   $('issues').hidden=!notes.length;
   $('issueCount').textContent=notes.length+' import note'+(notes.length===1?'':'s');
   $('issueList').replaceChildren(...notes.slice(0,40).map(n=>create('li',n,'warn')));
@@ -364,7 +385,11 @@ $('files').addEventListener('change',async e=>{
     }catch(err){notes.push(f.name+': '+err.message)}
   }
   message='Added '+count+' usable pitches from '+files.length+' file(s). '+dupes+' identical duplicates skipped. '+notes.length+' note(s).'+(trackmanFiles?' '+trackmanFiles+' TrackMan file(s), release speed read as '+({kmh:'km/h',ms:'m/s'}[speed]??'mph')+'.':'');
-  e.target.value='';$('files').disabled=false;pending=false;persist();render(priorType);
+  e.target.value='';$('files').disabled=false;pending=false;if($('remember').checked)persist();render(priorType);
+});
+$('retry-roster-save').addEventListener('click',()=>{
+  if(pending||$('retry-roster-save').hidden)return;
+  persist();render();
 });
 $('sample').addEventListener('click',()=>{showSample=true;render()});
 $('real').addEventListener('click',()=>{showSample=false;render()});
@@ -376,7 +401,7 @@ $('remember').addEventListener('change',()=>{
   }
   message=enabled?'Saving the real roster in this browser.':'Turning off roster saving.';
   if(persist()){message=enabled?'Roster saved in this browser.':'Local saving turned off. Saved roster emails removed.';emailEntries.clear()}
-  else $('remember').checked=!enabled;
+  else{$('remember').checked=!enabled;message=enabled?'Roster saving could not be turned on.':'Roster saving is still on.'}
   render();
 });
 $('clear').addEventListener('click',()=>{
@@ -384,7 +409,7 @@ $('clear').addEventListener('click',()=>{
   const before=realRows,wasLegacy=legacyRoster;
   realRows=[];legacyRoster=false;message='Clearing the real roster.';
   if(persist(new Map())){selections.clear();emailEntries.clear();notes=[];message='Roster and saved emails cleared.'}
-  else{realRows=before;legacyRoster=wasLegacy}
+  else{realRows=before;legacyRoster=wasLegacy;message='Roster was not cleared.'}
   render();
 });
 

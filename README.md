@@ -14,6 +14,12 @@ a closer look.
 
 No account or server is needed. The app processes CSVs in your browser.
 Only enable **Remember real roster** on a trusted device. Keep the original CSVs.
+The import screen shows whether the roster is saved or only in the current
+tab. If browser storage is full, the prior saved roster stays intact and the
+current import can still be analyzed, but unsaved pitches disappear on
+reload. Keep the source CSVs and use **Retry roster save** if storage becomes
+available. If another tab changed the saved copy, retain the CSVs and reload
+before saving again. Browser storage is not a backup.
 
 ## Coach Inbox
 
