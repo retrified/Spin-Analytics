@@ -129,3 +129,28 @@ Run `node test.cjs` from the directory containing the tracker. Tests cover
 CSV imports, duplicate records, historical comparisons, severity flags, and the coach plan workflow.
 Use only synthetic data in this public repository. Keep the legacy Python
 program until the new tracker has a verified release and migration plan.
+
+## Staffline Windows preview
+
+Staffline is the desktop name for the Pitcher Tracker. The unsigned preview
+targets 64-bit Windows. Install using the setup executable and open Staffline
+from the Start menu. In the app, turn on **Save roster and sessions on this PC**,
+then import your first batch. Add new exports to the same roster as they arrive;
+you do not have to reload previous CSVs. The existing duplicate detection still
+applies. Confirm the save status before closing. CSV is still the input format;
+direct device uploads and manual session entry are not part of this preview.
+
+The Windows app stores imported pitches, opted-in contacts, and saved plans
+in its local per-user app data. It does not send them to a server. The browser
+version has its own storage and does not migrate automatically. For now, keep
+your source exports as backups: this preview does not provide an in-app backup
+or restore feature. Use a trusted Windows profile; app data files are not
+encrypted by Staffline. Turning off roster saving removes the saved roster and
+its contacts; saved plans are separate. The Windows installer is a test build,
+not a signed release for distribution to teams.
+
+Build on Windows with Node.js 24: `npm ci`, `npm test`, then
+`npm run build:win`. The executable is in `dist/`. To test on a clean Windows
+machine, use the synthetic roster in `demo/`: import it, close and reopen the
+app, import the same file to check duplicate handling, and verify a saved plan
+persists. Do not send an email during a smoke test.

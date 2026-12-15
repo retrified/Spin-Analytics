@@ -16,7 +16,8 @@ button,select,input::file-selector-button{font:inherit;background:#243b42;color:
 <div class="bar"><label for="trackman-speed">TrackMan release speed units</label><select id="trackman-speed"><option value="mph">mph (default)</option><option value="kmh">km/h</option><option value="ms">m/s</option></select></div>
 <p class="muted">Upload TrackMan pitch-by-pitch CSVs as exported. Pick their release speed units before importing; standard Spin Analytics files always use mph. Import separate batches if the units differ.</p>
 <p class="muted">Use <code>athlete,date,pitch,velocity,spin</code> in the CSV, or name a single-athlete file <code>Athlete Name__YYYY-MM-DD.csv</code> and keep the old <code>pitch,velocity,spin</code> header. Optional: <code>pitch_type,session,effort_pct,athlete_id</code>.</p>
-<div class="bar"><label><input id="remember" type="checkbox"> Remember real roster in this browser</label><button id="clear" type="button">Clear real roster…</button><a href="Single_Session.html">Single-session recap</a><a href="templates/bullpen.csv" download>Download CSV template</a></div>
+<div class="bar"><label><input id="remember" type="checkbox"> <span id="remember-label">Remember real roster in this browser</span></label><button id="clear" type="button">Clear real roster…</button><a href="Single_Session.html">Single-session recap</a><a href="templates/bullpen.csv" download>Download CSV template</a></div>
+<p id="desktop-local-help" class="muted" hidden>Turn on local saving once, then add new CSVs as you get them. Previously saved sessions stay in the app.</p>
 <p id="import" role="status" class="muted">No files imported.</p><div class="bar"><p id="roster-save-status" role="status" class="muted"></p><button id="retry-roster-save" type="button" hidden>Retry roster save</button></div><p id="identity-notice" class="muted" hidden></p><details id="issues"><summary id="issueCount">Import notes</summary><ul id="issueList"></ul></details></section>
 
 <section id="coach-inbox">
@@ -254,10 +255,17 @@ function penStats(rows,type){
   return byAthlete;
 }
 const $=id=>document.getElementById(id);
+const desktop=globalThis.stafflineDesktop;
+const storage=desktop||{getItem:(...a)=>localStorage.getItem(...a),setItem:(...a)=>localStorage.setItem(...a),removeItem:(...a)=>localStorage.removeItem(...a)};
+const storagePlace=desktop?'this app':'this browser';
+if(desktop){
+  $('remember-label').textContent='Save roster and sessions on this PC';
+  $('desktop-local-help').hidden=false;
+}
 let realRows=[],showSample=false,notes=[],message='No files imported.',pending=false,legacyRoster=false;
 let savedSnapshot=null,savedRows=null,savedContacts=new Map(),saveFailure=null;
 try{
-  const saved=localStorage.getItem(KEY);
+  const saved=storage.getItem(KEY);
   if(saved){
     const v=JSON.parse(saved);
     const rows=Array.isArray(v)?v:v.rows;
@@ -269,15 +277,15 @@ try{
   }
 }catch{saveFailure='load'}
 function snapshotCurrent(){
-  try{return localStorage.getItem(KEY)===savedSnapshot}catch{return false}
+  try{return storage.getItem(KEY)===savedSnapshot}catch{return false}
 }
 function persist(contacts=savedContacts){
   try{
-    if(localStorage.getItem(KEY)!==savedSnapshot){saveFailure='changed';renderSaveState();return false}
+    if(storage.getItem(KEY)!==savedSnapshot){saveFailure='changed';renderSaveState();return false}
     if($('remember').checked){
       const next=JSON.stringify({rosterSchema:ROSTER_SCHEMA,legacyRoster,rows:realRows,contacts:[...contacts]});
-      localStorage.setItem(KEY,next);savedSnapshot=next;savedRows=realRows;savedContacts=contacts;
-    }else{localStorage.removeItem(KEY);savedSnapshot=null;savedRows=null;savedContacts=new Map()}
+      storage.setItem(KEY,next);savedSnapshot=next;savedRows=realRows;savedContacts=contacts;
+    }else{storage.removeItem(KEY);savedSnapshot=null;savedRows=null;savedContacts=new Map()}
     saveFailure=null;renderSaveState();return true;
   }catch(e){
     saveFailure=e.name==='QuotaExceededError'?'quota':'unavailable';
@@ -292,11 +300,11 @@ function renderSaveState(){
   }else if(saveFailure==='load'){
     detail='Could not load the saved roster. Keep your source CSVs; you can still use them in this tab.';
   }else if(saveFailure){
-    detail=saveFailure==='quota'?'Browser storage is full. ':'Browser storage is unavailable. ';
+    detail=saveFailure==='quota'?(desktop?'App storage limit reached. ':'Browser storage is full. '):(desktop?'App storage is unavailable. ':'Browser storage is unavailable. ');
     detail+='The previous saved roster was not changed. ';
     if(dirty)detail+='The current pitches are only in this tab; keep your source CSVs before closing or reloading.';
   }else if(keep){
-    detail=pending?'Importing pitches. The saved copy has not changed yet.':'Saved in this browser: '+(savedRows?.length??0).toLocaleString('en-US')+' usable pitches.';
+    detail=pending?'Importing pitches. The saved copy has not changed yet.':'Saved in '+storagePlace+': '+(savedRows?.length??0).toLocaleString('en-US')+' usable pitches.';
   }else{
     detail='Roster saving is off. Imported pitches stay in this tab until you close or reload it.';
   }
@@ -399,8 +407,8 @@ $('remember').addEventListener('change',()=>{
   if(!enabled&&savedContacts.size&&!confirm('Turn off local roster saving and remove all saved roster emails?')){
     $('remember').checked=true;return;
   }
-  message=enabled?'Saving the real roster in this browser.':'Turning off roster saving.';
-  if(persist()){message=enabled?'Roster saved in this browser.':'Local saving turned off. Saved roster emails removed.';emailEntries.clear()}
+  message=enabled?'Saving the real roster in '+storagePlace+'.':'Turning off roster saving.';
+  if(persist()){message=enabled?'Roster saved in '+storagePlace+'.':'Local saving turned off. Saved roster emails removed.';emailEntries.clear()}
   else{$('remember').checked=!enabled;message=enabled?'Roster saving could not be turned on.':'Roster saving is still on.'}
   render();
 });
@@ -425,7 +433,7 @@ function cleanPlan(p){
 function nextPlanId(){return String(++planSequence)}
 function loadPlans(){
   try{
-    const raw=localStorage.getItem(PLAN_KEY);
+    const raw=storage.getItem(PLAN_KEY);
     if(!raw)return;
     const saved=JSON.parse(raw);
     if(!Array.isArray(saved))throw Error('Invalid plan library');
@@ -436,7 +444,7 @@ function loadPlans(){
   }catch{$('plan-status').textContent='Saved plans could not be loaded in this browser.'}
 }
 function savePlans(message){
-  try{localStorage.setItem(PLAN_KEY,JSON.stringify(plans));$('plan-status').textContent=message}
+  try{storage.setItem(PLAN_KEY,JSON.stringify(plans));$('plan-status').textContent=message}
   catch{$('plan-status').textContent=message+' Local storage is unavailable; changes only last until you close or reload this page.'}
 }
 function resetPlanForm(){
@@ -594,7 +602,7 @@ function renderContacts(identities){
   const available=$('remember').checked&&!!savedSnapshot&&snapshotCurrent();
   const eligible=[...identities.values()].filter(contactEligible).sort((a,b)=>a.label.localeCompare(b.label));
   $('contact-form').hidden=!available||!eligible.length;
-  $('contact-info').textContent=!$('remember').checked?'Turn on “Remember real roster in this browser” to save addresses.':
+  $('contact-info').textContent=!$('remember').checked?(desktop?'Turn on “Save roster and sessions on this PC” to save addresses.':'Turn on “Remember real roster in this browser” to save addresses.'):
     !available?'Reload the tracker if the saved roster changed in another tab.':
     !eligible.length?'No eligible players. Import a stable athlete_id, or TrackMan PitcherId and PitcherTeam. Same-name matches need review first.':
     'Select a player by ID. If the name changes in a later import, verify the player again before re-saving the address.';
@@ -630,7 +638,7 @@ $('contact-form').addEventListener('submit',e=>{
   if(savedContacts.size>=500&&!savedContacts.has(player.key))return note('Remove an existing saved email before adding another.');
   const next=new Map(savedContacts);next.set(player.key,{name:player.name,email});
   if(!persist(next))return note('Email wasn’t saved. Check browser storage or reload the tracker.');
-  emailEntries.delete(player.key);render();note('Saved on this browser only.');
+  emailEntries.delete(player.key);render();note(desktop?'Saved on this PC only.':'Saved on this browser only.');
 });
 
 
@@ -701,7 +709,11 @@ function renderEmailDrafts(selected){
       }
       const current=approved.checked&&emailDraftLink(address.value,body);
       if(!current||link.getAttribute('href')!==current){e.preventDefault();return}
-      status.textContent='If your email app doesn’t open, copy the text above. Nothing was sent by Spin Analytics.';
+      if(desktop){
+        e.preventDefault();
+        desktop.openDraft(current).then(ok=>{if(!ok)status.textContent='Could not open the email app. Copy the draft instead.'}).catch(()=>{status.textContent='Could not open the email app. Copy the draft instead.'});
+      }
+      status.textContent='If your email app doesn’t open, copy the text above. Nothing was sent by Staffline.';
     });
     actions.append(link,copy);
     item.append(create('h3',player.name),addressLabel,address,consentLabel,create('p','Subject: '+EMAIL_SUBJECT,'muted'),previewLabel,preview,actions,status);

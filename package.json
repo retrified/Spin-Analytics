@@ -1,0 +1,38 @@
+{
+  "name": "staffline",
+  "productName": "Staffline",
+  "version": "0.1.0",
+  "description": "Local-first pitching staff dashboard",
+  "author": "Staffline",
+  "private": true,
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "test": "node test.cjs && node --test desktop/store.test.cjs",
+    "start": "electron .",
+    "build:win": "electron-builder --win nsis --x64 --publish never"
+  },
+  "build": {
+    "appId": "com.retrified.staffline",
+    "files": [
+      "desktop/*.cjs",
+      "!desktop/*.test.cjs",
+      "Pitcher_Tracker.html",
+      "Single_Session.html",
+      "templates/**"
+    ],
+    "win": {
+      "target": "nsis",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Staffline-Setup-${version}-x64.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  }
+}

@@ -1,0 +1,46 @@
+name: Staffline Windows preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '*.html'
+      - 'templates/**'
+      - 'package*.json'
+      - '.github/workflows/windows-preview.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:win
+      - name: Verify installer and record checksum
+        shell: pwsh
+        run: |
+          $installer = Get-Item dist/Staffline-Setup-0.1.0-x64.exe
+          $stream = [System.IO.File]::OpenRead($installer.FullName)
+          try {
+            if ($stream.ReadByte() -ne 77 -or $stream.ReadByte() -ne 90 -or $stream.Length -lt 1000000) {
+              throw 'Installer is not a valid Windows build output'
+            }
+          } finally { $stream.Dispose() }
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($installer.Name)" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Staffline-Windows-x64-preview
+          path: |
+            dist/Staffline-Setup-*-x64.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
