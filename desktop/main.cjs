@@ -1,7 +1,9 @@
-const {app,BrowserWindow,ipcMain,session,shell} = require('electron');
+const {app,BrowserWindow,ipcMain,session,shell,dialog} = require('electron');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {makeStore} = require('./store.cjs');
+const {createMail} = require('./mail.cjs');
+const nodemailer = require('nodemailer');
 const base = path.join(__dirname,'..');
 const tracker = pathToFileURL(path.join(base,'Pitcher_Tracker.html')).href;
 const recap = pathToFileURL(path.join(base,'Single_Session.html')).href;
@@ -19,9 +21,30 @@ else {
     session.defaultSession.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));
     session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','ws://*/*','wss://*/*']},(_details,cb)=>cb({cancel:true}));
     const store=makeStore(path.join(app.getPath('userData'),'staffline-data'));
+    const audit='staffline-mail-audit';
+    const mail=createMail({
+      transport: ({email,password})=>nodemailer.createTransport({
+        host:'smtp.gmail.com',port:465,secure:true,auth:{user:email,pass:password},
+        disableFileAccess:true,disableUrlAccess:true,connectionTimeout:12000,
+        greetingTimeout:12000,socketTimeout:20000,tls:{minVersion:'TLSv1.2'},
+      }),
+      readLog:()=>JSON.parse(store('get',audit)||'{}'),
+      writeLog:state=>store('set',audit,JSON.stringify(state)),
+      confirm:async ({from,to,subject,text})=>{
+        const choice=await dialog.showMessageBox(win,{
+          type:'question',title:'Confirm email',message:'Send this email?',
+          detail:'From: '+from+'\nTo: '+to+'\nSubject: '+subject+'\n\n'+text,
+          buttons:['Cancel','Send email'],defaultId:0,cancelId:0,noLink:true,
+        });
+        return choice.response===1;
+      }
+    });
+    ipcMain.handle('staffline:configure-sender',(e,email,pass)=>isTracker(e)?mail.configure(email,pass):null);
+    ipcMain.handle('staffline:disconnect-sender',e=>isTracker(e)?mail.disconnect():null);
+    ipcMain.handle('staffline:send-mail',(e,request)=>isTracker(e)&&request&&typeof request==='object'?mail.send(request):null);
     ipcMain.on('staffline:storage',(event,...args)=>{
       try{
-        if(!isTracker(event))throw Error('Forbidden');
+        if(!isTracker(event)||args[1]===audit)throw Error('Forbidden');
         event.returnValue={ok:true,value:store(...args)};
       }catch(e){event.returnValue={ok:false,name:e.name}}
     });

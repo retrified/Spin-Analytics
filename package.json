@@ -1,13 +1,13 @@
 {
   "name": "staffline",
   "productName": "Staffline",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local-first pitching staff dashboard",
   "author": "Staffline",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
-    "test": "node test.cjs && node --test desktop/store.test.cjs",
+    "test": "node test.cjs && node --test desktop/*.test.cjs",
     "start": "electron .",
     "build:win": "electron-builder --win nsis --x64 --publish never"
   },
@@ -34,5 +34,8 @@
   "devDependencies": {
     "electron": "45.7.0",
     "electron-builder": "26.18.0"
+  },
+  "dependencies": {
+    "nodemailer": "10.6.7"
   }
 }

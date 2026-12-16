@@ -77,6 +77,29 @@ button,select,input::file-selector-button{font:inherit;background:#243b42;color:
 <label class="draft-label" for="plan-preview">Message drafts (review before sharing)</label>
 <textarea id="plan-preview" rows="5" readonly placeholder="Choose a plan above to preview a draft."></textarea>
 <p id="draft-count" class="muted" role="status"></p>
+<details id="desktop-email" hidden>
+<summary>Set up Gmail sending on this PC</summary>
+<p class="muted">Use a Gmail address and a Google app password. The app password stays in memory until you close the app or disconnect. Do not use your regular Gmail password.</p>
+<form id="desktop-sender" class="plan-form" autocomplete="off">
+<label>Sender Gmail address <input id="smtp-email" type="email" maxlength="254" required></label>
+<label>Google app password <input id="smtp-pass" type="password" autocomplete="off" maxlength="32" required></label>
+<div class="bar"><button type="submit">Set sender</button><button id="smtp-disconnect" type="button">Disconnect sender</button></div>
+</form>
+<p id="smtp-status" role="status" class="muted"></p>
+<h3>Private test player</h3>
+<p class="muted">Test delivery before contacting players. The test goes only to your sender address; this player stays separate from your real roster.</p>
+<form id="test-player-form" class="plan-form">
+<label>Player name <input id="test-name" maxlength="80" required></label>
+<label>Player email <input id="test-email" type="email" maxlength="254" required></label>
+<label><input id="test-consent" type="checkbox" required> This is my email and I agree to receive the test.</label>
+<div class="bar"><button type="submit">Save test player</button><button type="button" id="test-remove">Remove test player</button></div>
+</form>
+<label>Or load a private Staffline test-player file <input type="file" id="test-load" accept=".json,application/json"></label>
+<p><strong>Subject: Staffline test: Sample practice plan</strong></p>
+<label>Sample practice plan <textarea id="test-draft" readonly rows="5"></textarea></label>
+<button type="button" id="test-send" disabled>Review and send sample email</button>
+<p id="test-status" role="status" class="muted"></p>
+</details>
 <h3>Email a practice plan</h3><p id="email-intro" class="muted"></p><div id="email-drafts"></div>
 </section>
 </main><script>
@@ -654,6 +677,79 @@ function emailDraftLink(address,body){
     return link.length<=1800?link:null;
   }catch{return null}
 }
+function initDesktopEmail(){
+  if(!desktop?.sendMail)return;
+  const key='staffline-private-test-player';
+  let player=null;
+  let inFlight=false;
+  const draft=name=>'Hi '+name+',\n\nPractice plan: Easy catch and command work\n\nStart with an easy catch play warm-up, then work on fastball command at comfortable effort. This is a sample to verify email delivery, not a change to your throwing program.';
+  const fields=value=>{
+    const email=singleMailbox(value?.email);
+    const name=typeof value?.name==='string'?value.name.trim():'';
+    if(!email||!name||name.length>80||/[\r\n]/.test(name))return null;
+    return {name,email};
+  };
+  const refresh=()=>{
+    $('test-draft').value=player?draft(player.name):'';
+    $('test-send').disabled=inFlight||!player||!$('test-consent').checked||
+      $('test-name').value.trim()!==player.name||$('test-email').value.trim()!==player.email;
+  };
+  const fill=value=>{
+    $('test-name').value=value?.name||'';
+    $('test-email').value=value?.email||'';
+    $('test-consent').checked=false;
+    refresh();
+  };
+  $('desktop-email').hidden=false;
+  try{player=fields(JSON.parse(storage.getItem(key)||'null'))}catch{}
+  fill(player);
+  $('desktop-sender').addEventListener('submit',async e=>{
+    e.preventDefault();
+    const pass=$('smtp-pass').value;
+    $('smtp-pass').value='';
+    try{$('smtp-status').textContent=(await desktop.configureSender($('smtp-email').value.trim(),pass)).message}
+    catch{$('smtp-status').textContent='Could not set the sender.'}
+  });
+  $('smtp-disconnect').addEventListener('click',async ()=>{
+    try{$('smtp-status').textContent=(await desktop.disconnectSender()).message}
+    catch{$('smtp-status').textContent='Could not disconnect the sender.'}
+  });
+  $('test-player-form').addEventListener('submit',e=>{
+    e.preventDefault();
+    const value=fields({name:$('test-name').value,email:$('test-email').value});
+    if(!value||!$('test-consent').checked)return;
+    try{
+      storage.setItem(key,JSON.stringify(value));player=value;refresh();
+      $('test-status').textContent='Test player saved on this PC.';
+    }catch{$('test-status').textContent='Could not save the test player.'}
+  });
+  for(const id of ['test-name','test-email','test-consent'])$(id).addEventListener('input',refresh);
+  $('test-remove').addEventListener('click',()=>{
+    try{storage.removeItem(key);player=null;fill(null);$('test-status').textContent='Test player removed.'}
+    catch{$('test-status').textContent='Could not remove the test player.'}
+  });
+  $('test-load').addEventListener('change',async e=>{
+    try{
+      const file=e.target.files[0];
+      if(!file||file.size>4096)throw Error();
+      const v=JSON.parse(await file.text());
+      const value=v?.format==='staffline-test-player-v1'?fields(v):null;
+      if(!value)throw Error();
+      fill(value);
+      $('test-status').textContent='Check your name and email, confirm opt-in, then save the test player.';
+    }catch{$('test-status').textContent='This is not a valid Staffline test-player file.'}
+    finally{e.target.value=''}
+  });
+  $('test-send').addEventListener('click',async ()=>{
+    if($('test-send').disabled||!player)return;
+    inFlight=true;refresh();
+    try{$('test-status').textContent=(await desktop.sendMail({kind:'test',to:player.email,name:player.name})).message}
+    catch{$('test-status').textContent='Send result unavailable. Check Gmail Sent before retrying.'}
+    finally{inFlight=false;refresh()}
+  });
+}
+initDesktopEmail();
+
 function renderEmailDrafts(selected){
   const holder=$('email-drafts');
   holder.replaceChildren();
@@ -668,6 +764,8 @@ function renderEmailDrafts(selected){
     const previewLabel=create('label','Email text'),preview=create('textarea');
     const actions=create('div','','bar'),link=create('a','Open email draft','email-link'),copy=create('button','Select email text');
     const status=create('p','','muted');
+    const direct=desktop?.sendMail?create('button','Review and send email'):null;
+    let sending=false;
     status.setAttribute('role','status');
     for(const [el,label,stem] of [[address,addressLabel,'address'],[approved,consentLabel,'confirm'],[preview,previewLabel,'text']]){
       el.id='email-'+stem+'-'+i;label.htmlFor=el.id;
@@ -686,6 +784,7 @@ function renderEmailDrafts(selected){
     const update=()=>{
       const valid=singleMailbox(address.value),url=valid&&approved.checked?emailDraftLink(valid,body):null;
       approved.disabled=!valid;
+      if(direct)direct.disabled=sending||!valid||!approved.checked;
       link.hidden=!url;
       if(url)link.setAttribute('href',url);else link.removeAttribute('href');
       status.textContent=!valid?
@@ -716,6 +815,22 @@ function renderEmailDrafts(selected){
       status.textContent='If your email app doesn’t open, copy the text above. Nothing was sent by Staffline.';
     });
     actions.append(link,copy);
+    if(direct){
+      direct.type='button';
+      direct.addEventListener('click',async ()=>{
+        if(direct.disabled||sending)return;
+        if(usesSaved&&matchedContact(player.identity)?.email!==address.value){
+          emailEntries.delete(player.key);draftPreview();return;
+        }
+        const to=singleMailbox(address.value);
+        if(!to||!approved.checked)return;
+        sending=true;direct.disabled=true;
+        try{status.textContent=(await desktop.sendMail({kind:'roster',to,text:body,date:player.date})).message}
+        catch{status.textContent='Send result unavailable. Check Gmail Sent before retrying.'}
+        finally{sending=false;direct.disabled=!singleMailbox(address.value)||!approved.checked}
+      });
+      actions.append(direct);
+    }
     item.append(create('h3',player.name),addressLabel,address,consentLabel,create('p','Subject: '+EMAIL_SUBJECT,'muted'),previewLabel,preview,actions,status);
     holder.append(item);update();
   }

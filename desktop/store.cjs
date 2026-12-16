@@ -3,6 +3,8 @@ const path = require('node:path');
 const names = new Map([
   ['spin-analytics-pitcher-tracker-v2', 'roster.json'],
   ['spin-analytics-coach-plans-v1', 'plans.json'],
+  ['staffline-private-test-player', 'test-player.json'],
+  ['staffline-mail-audit', 'mail-audit.json'],
 ]);
 const max = 128 * 1024 * 1024;
 

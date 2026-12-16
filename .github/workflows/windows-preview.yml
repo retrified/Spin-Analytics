@@ -28,7 +28,7 @@ jobs:
       - name: Verify installer and record checksum
         shell: pwsh
         run: |
-          $installer = Get-Item dist/Staffline-Setup-0.1.0-x64.exe
+          $installer = Get-Item 'dist/Staffline-Setup-*-x64.exe'
           $stream = [System.IO.File]::OpenRead($installer.FullName)
           try {
             if ($stream.ReadByte() -ne 77 -or $stream.ReadByte() -ne 90 -or $stream.Length -lt 1000000) {

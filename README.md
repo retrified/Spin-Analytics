@@ -154,3 +154,28 @@ Build on Windows with Node.js 24: `npm ci`, `npm test`, then
 machine, use the synthetic roster in `demo/`: import it, close and reopen the
 app, import the same file to check duplicate handling, and verify a saved plan
 persists. Do not send an email during a smoke test.
+
+### Coach-confirmed email (Windows preview)
+
+In **Review and draft → Set up Gmail sending on this PC**, set a Gmail sender
+using a Google app password (not the account password). Google may require
+2-Step Verification and may not offer app passwords for some accounts:
+https://support.google.com/accounts/answer/185833
+The app password is session-only and is not in roster files or logs. The
+desktop app talks directly to Gmail over TLS when you confirm a send. The
+browser tracker still opens a draft in the default email application.
+
+For a sample, add a **Private test player** with the same address as the sender,
+confirm opt-in, save, then preview and confirm the sample. It is separate from
+the main roster. An optional local setup JSON has format
+`{"format":"staffline-test-player-v1","name":"Example","email":"player@example.test"}`;
+loading the file fills the inputs, but does not give consent or send anything.
+
+For a real player, choose the practice plan, verify the recipient and opt-in,
+review the preview, and press **Review and send email**. A final dialog names
+the sender, recipient and exact message. No batch or automatic sends. Gmail
+acceptance does not prove inbox delivery. Staffline stores only message
+fingerprints and outcomes for duplicate protection; if delivery is uncertain,
+check Gmail Sent rather than retrying. The existing draft/copy path remains
+available. App testing uses fake recipients and a mocked SMTP transport, without
+sending live mail.
