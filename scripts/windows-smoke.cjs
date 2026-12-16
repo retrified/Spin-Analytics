@@ -1,0 +1,173 @@
+const assert = require('node:assert/strict');
+const {spawn} = require('node:child_process');
+const fs = require('node:fs');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const {setTimeout: sleep} = require('node:timers/promises');
+
+if (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true') {
+  throw Error('This smoke test is for a clean Windows GitHub runner only.');
+}
+
+async function until(label, fn, timeout = 20000) {
+  const stop = Date.now() + timeout;
+  let error;
+  while (Date.now() < stop) {
+    try { const found = await fn(); if (found) return found; }
+    catch (err) { error = err; }
+    await sleep(250);
+  }
+  throw Error('Timed out: ' + label, {cause: error});
+}
+
+async function unusedPort() {
+  const server = net.createServer();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const {port} = server.address();
+  await new Promise((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
+  return port;
+}
+
+async function connect(port) {
+  const url = await until('desktop dashboard', async () => {
+    const response = await fetch('http://127.0.0.1:' + port + '/json/list',
+      {signal: AbortSignal.timeout(2000)});
+    const pages = await response.json();
+    return pages.find(page => page.type === 'page' &&
+      page.url.endsWith('/Pitcher_Tracker.html'))?.webSocketDebuggerUrl;
+  });
+  const ws = new WebSocket(url);
+  let id = 0;
+  const pending = new Map();
+  ws.addEventListener('message', e => {
+    const value = JSON.parse(e.data);
+    pending.get(value.id)?.(value);
+  });
+  await until('test browser connection', () => ws.readyState === WebSocket.OPEN, 5000);
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const seq = ++id;
+    const timer = setTimeout(() => {
+      pending.delete(seq);
+      reject(Error(method + ' timed out'));
+    }, 3000);
+    pending.set(seq, value => {
+      clearTimeout(timer);
+      pending.delete(seq);
+      if (value.error) reject(Error(value.error.message));
+      else resolve(value.result);
+    });
+    ws.send(JSON.stringify({id: seq, method, params}));
+  });
+  const js = async (fn, input) => {
+    const value = await send('Runtime.evaluate', {
+      expression: '(' + fn.toString() + ')(' + JSON.stringify(input) + ')',
+      returnByValue: true,
+    });
+    if (value.exceptionDetails) throw Error(value.result.description || value.exceptionDetails.text);
+    return value.result.value;
+  };
+  return {ws, send, js};
+}
+
+function fixture(file, dates) {
+  const lines = ['athlete,date,pitch,velocity,spin,pitch_type,session,effort_pct,athlete_id'];
+  for (const [day, speed] of dates) {
+    for (let i = 1; i <= 5; i++) {
+      lines.push(['Synthetic Pitcher',day,i,speed,2250,'Four-seam','pen',90,'synthetic-1'].join(','));
+    }
+  }
+  fs.writeFileSync(file, lines.join('\n'));
+}
+
+async function runApp(exe, profile, verify) {
+  const port = await unusedPort();
+  const child = spawn(exe, ['--user-data-dir=' + profile, '--remote-debugging-port=' + port,
+    '--remote-debugging-address=127.0.0.1'], {stdio:'ignore',windowsHide:true});
+  const exited = new Promise(resolve => child.once('close', resolve));
+  let client;
+  try {
+    await new Promise((resolve,reject) => {child.once('spawn',resolve);child.once('error',reject)});
+    client = await connect(port);
+    await until('loaded Staffline desktop', () => client.js(() =>
+      document.querySelector('h1')?.textContent === 'Staffline' &&
+      typeof window.stafflineDesktop?.getItem === 'function'));
+    await verify(client);
+  } finally {
+    client?.ws.close();
+    if (child.pid && child.exitCode === null) child.kill();
+    await exited;
+  }
+}
+
+async function upload(client, file, rows) {
+  const {root} = await client.send('DOM.getDocument');
+  const {nodeId} = await client.send('DOM.querySelector',{nodeId:root.nodeId,selector:'#files'});
+  assert.ok(nodeId);
+  await client.send('DOM.setFileInputFiles',{nodeId,files:[file]});
+  await until('saved ' + rows + ' pitches', () => client.js(n =>
+    document.querySelector('#roster-save-status').textContent.includes('Saved in this app: ' + n + ' usable pitches'), rows));
+}
+
+async function main() {
+  const exe = path.resolve(process.argv[2]);
+  assert.ok(fs.existsSync(exe), 'Installed Staffline.exe not found');
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(),'staffline-smoke-'));
+  const profile = path.join(temp,'profile');
+  const first = path.join(temp,'first.csv');
+  const next = path.join(temp,'next.csv');
+  fixture(first,[['2027-01-04',91],['2027-01-11',91]]);
+  fixture(next,[['2027-01-18',88]]);
+  try {
+    await runApp(exe, profile, async app => {
+      await app.js(() => {
+        document.querySelector('#remember').click();
+        document.querySelector('#plan-tier').value = 'High';
+        document.querySelector('#plan-name').value = 'Synthetic review plan';
+        document.querySelector('#plan-body').value = 'Review the next session together.';
+        document.querySelector('#plan-form').requestSubmit();
+      });
+      await upload(app,first,10);
+    });
+    await runApp(exe, profile, async app => {
+      await until('saved plan and prior sessions restored', () => app.js(() =>
+        document.querySelector('#import').textContent.includes('Saved roster loaded. 10 usable pitches') &&
+        document.querySelector('#plan-library').textContent.includes('Synthetic review plan')));
+      await upload(app,next,15);
+      await app.js(() => {
+        const select = document.querySelector('#inbox-type');
+        select.value = 'four-seam';
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+      });
+      await until('expected velocity flag', () => app.js(() => {
+        const inbox = document.querySelector('#inbox-cards');
+        return inbox.textContent.includes('High velocity flag') &&
+          [...inbox.querySelectorAll('option')].some(o => o.textContent === 'Synthetic review plan');
+      }));
+      await app.js(() => {
+        const select = document.querySelector('#inbox-cards select');
+        select.value = [...select.options].find(o => o.textContent === 'Synthetic review plan').value;
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+        const email = document.querySelector('#email-drafts input[type=email]');
+        email.value = 'pitcher@example.test';
+        email.dispatchEvent(new Event('input',{bubbles:true}));
+        document.querySelector('#email-drafts input[type=checkbox]').click();
+      });
+      await until('draft without sending', () => app.js(() => {
+        const drafts = document.querySelector('#email-drafts');
+        return drafts.querySelector('textarea')?.value.includes('Review the next session together.') &&
+          !!drafts.querySelector('a[href^="mailto:pitcher@example.test?subject="]:not([hidden])');
+      }));
+      await upload(app,next,15);
+      await until('duplicate pitches skipped', () => app.js(() =>
+        document.querySelector('#import').textContent.includes('5 identical duplicates skipped')));
+    });
+    console.log('Windows smoke passed: installed app, local roster and plan after relaunch, append, flag, duplicate prevention.');
+  } finally {
+    fs.rmSync(temp,{recursive:true,force:true,maxRetries:5});
+  }
+}
+main().catch(e => {console.error(e);process.exitCode=1});

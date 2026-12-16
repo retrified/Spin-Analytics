@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'desktop/**'
+      - 'scripts/windows-smoke.cjs'
       - '*.html'
       - 'templates/**'
       - 'package*.json'
@@ -36,6 +37,14 @@ jobs:
           } finally { $stream.Dispose() }
           $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
           "$hash  $($installer.Name)" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - name: Install and smoke-test Staffline
+        shell: pwsh
+        run: |
+          $setup = (Get-Item 'dist/Staffline-Setup-*-x64.exe').FullName
+          $dir = Join-Path $env:RUNNER_TEMP 'staffline-smoke-install'
+          $p = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$dir") -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Installer exited with code $($p.ExitCode)" }
+          node scripts/windows-smoke.cjs (Join-Path $dir 'Staffline.exe')
       - uses: actions/upload-artifact@v4
         with:
           name: Staffline-Windows-x64-preview
