@@ -18,6 +18,10 @@ button,select,input::file-selector-button{font:inherit;background:#243b42;color:
 <p class="muted">Use <code>athlete,date,pitch,velocity,spin</code> in the CSV, or name a single-athlete file <code>Athlete Name__YYYY-MM-DD.csv</code> and keep the old <code>pitch,velocity,spin</code> header. Optional: <code>pitch_type,session,effort_pct,athlete_id</code>.</p>
 <div class="bar"><label><input id="remember" type="checkbox"> <span id="remember-label">Remember real roster in this browser</span></label><button id="clear" type="button">Clear real roster…</button><a href="Single_Session.html">Single-session recap</a><a href="templates/bullpen.csv" download>Download CSV template</a></div>
 <p id="desktop-local-help" class="muted" hidden>Turn on local saving once, then add new CSVs as you get them. Previously saved sessions stay in the app.</p>
+<details id="desktop-backup" hidden><summary>Backup and restore</summary>
+<p class="muted">Back up saved pitches and practice plans to a private folder. Backups contain athlete names and pitch data, not roster emails, test player, sending credentials, or email history. Restoring replaces saved pitches and plans; it does not merge them.</p>
+<div class="bar"><button type="button" id="backup-export">Save backup…</button><button type="button" id="backup-restore">Restore backup…</button></div><p class="muted" id="backup-status" role="status"></p>
+</details>
 <p id="import" role="status" class="muted">No files imported.</p><div class="bar"><p id="roster-save-status" role="status" class="muted"></p><button id="retry-roster-save" type="button" hidden>Retry roster save</button></div><p id="identity-notice" class="muted" hidden></p><details id="issues"><summary id="issueCount">Import notes</summary><ul id="issueList"></ul></details></section>
 
 <section id="coach-inbox">
@@ -446,7 +450,42 @@ $('clear').addEventListener('click',()=>{
 
 const PLAN_KEY='spin-analytics-coach-plans-v1';
 const PLAN_TIERS=['No flag','Mild','Notable','High'];
-let plans=[],editingPlan=null,planSequence=0;
+if(desktop?.backup){
+  $('desktop-backup').hidden=false;
+  const buttons=[$('backup-export'),$('backup-restore')], state=$('backup-status');
+  for(const [i,button] of buttons.entries())button.addEventListener('click',async()=>{
+    if(pending){state.textContent='Wait for the current import to finish.';return}
+    if(realRows.length&&realRows!==savedRows){
+      state.textContent='Some pitches are not saved. Save them before backing up or restoring.';return;
+    }
+    if(planSaveFailed){state.textContent='Some practice plans are not saved. Save them before backing up or restoring.';return}
+    buttons.forEach(b=>b.disabled=true);
+    state.textContent=i?'Choose a backup to review.':'Choose where to save the backup.';
+    try{
+      const result=await desktop.backup(i?'restore':'export');
+      if(result==='Restored'||result==='RestoredCleanupWarning'){
+        location.hash=result==='Restored'?'backup-restored':'backup-restored-cleanup';
+        location.reload();return;
+      }
+      state.textContent=({
+        Exported:'Backup saved. Keep it somewhere private.',
+        Cancelled:'No changes made.',
+        Invalid:'This file is not a valid Staffline backup. Nothing was replaced.',
+        Exists:'That file already exists. Choose a new filename.',
+      })[result]??'Staffline could not finish. Check local storage and file permissions.';
+    }catch{state.textContent='Staffline could not finish the backup operation.'}
+    finally{buttons.forEach(b=>b.disabled=false)}
+  });
+  const restored=location.hash;
+  if(restored==='#backup-restored'||restored==='#backup-restored-cleanup'){
+    $('desktop-backup').open=true;
+    state.textContent='Backup restored. Add and confirm roster emails again.'+
+      (restored.endsWith('cleanup')?' Staffline could not remove an old local copy. Contact support before handing this PC to someone else.':'');
+    history.replaceState(null,'',location.href.split('#')[0]);
+  }
+}
+
+let plans=[],editingPlan=null,planSequence=0,planSaveFailed=false;
 let selections=new Map(),review=[],reviewScope='',planUploadVersion=0;
 function cleanPlan(p){
   if(!p||!PLAN_TIERS.includes(p.tier)||typeof p.name!=='string'||typeof p.body!=='string')return null;
@@ -467,8 +506,8 @@ function loadPlans(){
   }catch{$('plan-status').textContent='Saved plans could not be loaded in this browser.'}
 }
 function savePlans(message){
-  try{storage.setItem(PLAN_KEY,JSON.stringify(plans));$('plan-status').textContent=message}
-  catch{$('plan-status').textContent=message+' Local storage is unavailable; changes only last until you close or reload this page.'}
+  try{storage.setItem(PLAN_KEY,JSON.stringify(plans));planSaveFailed=false;$('plan-status').textContent=message}
+  catch{planSaveFailed=true;$('plan-status').textContent=message+' Local storage is unavailable; changes only last until you close or reload this page.'}
 }
 function resetPlanForm(){
   planUploadVersion++;

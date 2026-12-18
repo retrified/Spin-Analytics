@@ -165,7 +165,22 @@ async function main() {
       await until('duplicate pitches skipped', () => app.js(() =>
         document.querySelector('#import').textContent.includes('5 identical duplicates skipped')));
     });
-    console.log('Windows smoke passed: installed app, local roster and plan after relaunch, append, flag, duplicate prevention.');
+    const backup = require('../desktop/backup.cjs');
+    const {makeStore} = require('../desktop/store.cjs');
+    const backupFile=path.join(temp,'roundtrip.staffline-backup');
+    backup.save(backupFile,backup.snapshot(makeStore(path.join(profile,'staffline-data'))));
+    const cleanProfile=path.join(temp,'clean-profile');
+    backup.restore(makeStore(path.join(cleanProfile,'staffline-data')),backup.load(backupFile));
+    await runApp(exe,cleanProfile,async app=>{
+      await until('restored pitches and plan on a clean Windows profile',()=>app.js(()=>
+        document.querySelector('#import').textContent.includes('Saved roster loaded. 15 usable pitches') &&
+        document.querySelector('#plan-library').textContent.includes('Synthetic review plan') &&
+        !document.querySelector('#desktop-backup').hidden));
+      await upload(app,next,15);
+      await until('restored session still deduplicates',()=>app.js(()=>
+        document.querySelector('#import').textContent.includes('5 identical duplicates skipped')));
+    });
+    console.log('Windows smoke passed: installed app, local roster and plan after relaunch, append, flag, duplicate prevention and backup restore on a clean profile.');
   } finally {
     fs.rmSync(temp,{recursive:true,force:true,maxRetries:5});
   }

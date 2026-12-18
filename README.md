@@ -179,3 +179,19 @@ fingerprints and outcomes for duplicate protection; if delivery is uncertain,
 check Gmail Sent rather than retrying. The existing draft/copy path remains
 available. App testing uses fake recipients and a mocked SMTP transport, without
 sending live mail.
+
+### Desktop: back up and restore this PC's saved data
+
+Open **Backup and restore** under **Import sessions**. **Save backup** saves a
+`.staffline-backup` file with your saved roster, pitch history, and practice
+plans. Keep it somewhere private: it contains athlete names and pitch data.
+It does not contain saved roster emails, the private test player, mail history,
+or Gmail credentials. Save any unsaved imports or plan edits first.
+
+On another PC with the feature, choose **Restore backup** and review the
+counts before continuing. Restore replaces, rather than merges, the saved
+roster and plans. If you already have saved data, Staffline asks you to save a
+recovery copy first; cancelling leaves the current data alone. Existing roster
+emails are removed on restore and must be added and verified again. The private
+test player and email-send history on that PC are not replaced. Keep your source
+CSV files until you've verified the backup can be reopened.

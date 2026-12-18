@@ -2,6 +2,7 @@ const {app,BrowserWindow,ipcMain,session,shell,dialog} = require('electron');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {makeStore} = require('./store.cjs');
+const backup = require('./backup.cjs');
 const {createMail} = require('./mail.cjs');
 const nodemailer = require('nodemailer');
 const base = path.join(__dirname,'..');
@@ -20,7 +21,23 @@ else {
     session.defaultSession.setPermissionCheckHandler(()=>false);
     session.defaultSession.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));
     session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','ws://*/*','wss://*/*']},(_details,cb)=>cb({cancel:true}));
-    const store=makeStore(path.join(app.getPath('userData'),'staffline-data'));
+    const dataDir=path.join(app.getPath('userData'),'staffline-data');
+    const store=makeStore(dataDir);
+    let backupBusy=false;
+    const filters=[{name:'Staffline backups',extensions:['staffline-backup']}];
+    async function chooseBackup(data,prefix){
+      const date=new Date().toISOString().slice(0,19).replace(/:/g,'-');
+      const target=await dialog.showSaveDialog(win,{
+        title:prefix==='recovery'?'Save a recovery copy before replacing this roster':'Save Staffline backup',
+        defaultPath:'Staffline-'+prefix+'-'+date+'.staffline-backup',filters,
+      });
+      if(target.canceled||!target.filePath)return false;
+      const rel=path.relative(dataDir,path.resolve(target.filePath));
+      if(!rel||(!rel.startsWith('..'+path.sep)&&rel!=='..'&&!path.isAbsolute(rel)))
+        throw Error('Choose a folder outside Staffline app storage.');
+      backup.save(target.filePath,data);
+      return true;
+    }
     const audit='staffline-mail-audit';
     const mail=createMail({
       transport: ({email,password})=>nodemailer.createTransport({
@@ -42,9 +59,32 @@ else {
     ipcMain.handle('staffline:configure-sender',(e,email,pass)=>isTracker(e)?mail.configure(email,pass):null);
     ipcMain.handle('staffline:disconnect-sender',e=>isTracker(e)?mail.disconnect():null);
     ipcMain.handle('staffline:send-mail',(e,request)=>isTracker(e)&&request&&typeof request==='object'?mail.send(request):null);
+    ipcMain.handle('staffline:backup',async(e,action)=>{
+      if(!isTracker(e)||backupBusy||!['export','restore'].includes(action))return 'Unavailable';
+      backupBusy=true;
+      try{
+        const current=backup.snapshot(store);
+        if(action==='export')return await chooseBackup(current,'backup')?'Exported':'Cancelled';
+        const picked=await dialog.showOpenDialog(win,{title:'Choose a Staffline backup',properties:['openFile'],filters});
+        if(picked.canceled||!picked.filePaths[0])return 'Cancelled';
+        let next;
+        try{next=backup.load(picked.filePaths[0])}catch{return 'Invalid'}
+        const count=data=>(data.roster?.rows.length??0).toLocaleString('en-US')+' pitches and '+data.plans.length+' plans';
+        const replace=await dialog.showMessageBox(win,{type:'warning',title:'Restore Staffline backup',
+          message:'Replace the saved roster and practice plans?',
+          detail:'On this PC: '+count(current)+'.\nFrom backup: '+count(next)+'.\n\nThis replaces, not merges. Saved roster emails must be added and verified again. Email send history and test player are unchanged.',
+          buttons:['Cancel','Continue'],defaultId:0,cancelId:0,noLink:true});
+        if(replace.response!==1)return 'Cancelled';
+        if((current.roster||current.plans.length)&&!await chooseBackup(current,'recovery'))return 'Cancelled';
+        const removed=backup.restore(store,next);
+        mail.disconnect();
+        return removed?'Restored':'RestoredCleanupWarning';
+      }catch(err){return err.code==='EEXIST'?'Exists':'Unavailable'}
+      finally{backupBusy=false}
+    });
     ipcMain.on('staffline:storage',(event,...args)=>{
       try{
-        if(!isTracker(event)||args[1]===audit)throw Error('Forbidden');
+        if(!isTracker(event)||args[1]===audit||(backupBusy&&args[0]!=='get'))throw Error('Forbidden');
         event.returnValue={ok:true,value:store(...args)};
       }catch(e){event.returnValue={ok:false,name:e.name}}
     });

@@ -5,6 +5,7 @@ function storage(method, key, value) {
   return result.value;
 }
 contextBridge.exposeInMainWorld('stafflineDesktop', {
+  backup: action => ipcRenderer.invoke('staffline:backup',action),
   getItem: key => storage('get', key),
   setItem: (key,value) => storage('set',key,value),
   removeItem: key => storage('remove',key),
