@@ -3,7 +3,7 @@
 A local-first workspace for pitching coaches. Import bullpen CSVs, see who
 needs a closer look, and send plans only after a coach reviews them.
 
-![Staffline overview showing a velocity flag and an ungraded outing in a synthetic roster](docs/staffline-overview.webp)
+![Staffline roster showing three fictional pitchers ordered by their latest flag](docs/staffline-overview.webp)
 
 ## Try it
 
@@ -15,11 +15,9 @@ successful [Windows build](https://github.com/retrified/Spin-Analytics/actions/w
 
 | Screen | What to do there |
 | --- | --- |
-| **Overview** | Review each pitcher’s latest outing for one pitch type. |
-| **Pitchers** | Compare the staff, then drill into a pitcher’s history and effort. |
+| **Staff** | Scan the roster by pitch type, then open a pitcher to see their sessions, choose a plan, and review the email in one place. |
 | **Practice plans** | Save up to three reusable plans per velocity flag. |
-| **Send plans** | Check the player, recipient, and message before sending. |
-| **Data & settings** | Import TrackMan or Staffline CSVs, manage roster emails, and back up the Windows app. |
+| **Settings** | Manage import options, saved roster emails, Gmail setup, and Windows backups. |
 
 Effort comes from the CSV, not from a setting in the report. Missing effort or
 an insufficient baseline stays ungraded. A velocity flag is not an injury

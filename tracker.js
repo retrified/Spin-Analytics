@@ -265,14 +265,14 @@ function plot(allDays,metric){
 function render(preferredType){
   const rows=showSample?demoRows():realRows;
   $('real').hidden=!showSample;
-  $('sample').hidden=showSample;
-  $('workspace-state').textContent=showSample?'Sample roster':'Your roster';
-  $('mode').textContent=showSample?'Synthetic sample roster':realRows.length?'Your imported roster':'No roster loaded';
+  $('workspace-state').hidden=!showSample;
   const types=new Map();for(const r of rows)if(r.type)types.set(norm(r.type),r.type);
   const typeItems=[['','All pitch types'],...[...types].sort((a,b)=>a[1].localeCompare(b[1]))];
   if(rows.some(r=>!r.type))typeItems.push([UNTAGGED,'Untagged (only compare if same pitch type)']);
   opts('type',typeItems);
   if(typeof preferredType==='string'&&typeItems.some(([key])=>key===preferredType))$('type').value=preferredType;
+  else if(!pitchPickerReady&&types.size){$('type').value=types.has('four-seam')?'four-seam':typeItems[1][0];pitchPickerReady=true;}
+  $('type').disabled=typeItems.length<2||pending;
   const type=$('type').value, pens=penStats(rows,type);
   const identities=rosterIdentity(rows),roster=stats(rows,type);
   const label=p=>identities.get(p.key)?.label??p.name;
@@ -282,33 +282,52 @@ function render(preferredType){
   if(legacyRoster&&!showSample)identityNotes.push('If this saved roster includes older TrackMan imports, clear it and re-import the original files to restore pitcher IDs.');
   $('identity-notice').hidden=!identityNotes.length;
   $('identity-notice').textContent=identityNotes.join(' ');
-  opts('athlete',roster.length?roster.map(p=>[p.key,label(p)]):[['','No pitcher']]);
-  const trs=roster.map(p=>{const tr=create('tr');const cls=p.signal==='Velo up'?'up':p.signal==='Velo down'?'down':'muted';const last=pens.get(p.key)?.at(-1);tableRow(tr,[label(p),p.days.length,mph(p.days[0].velo),mph(p.days.at(-1).velo),[signed(p.delta,mph),cls],signed(p.spinDelta,rpm),[p.signal,cls],last?.effort==null?'—':last.effort+'%',[last?.flag??'—',(last?.level??'muted')+' severity']]);return tr});
-  $('roster').replaceChildren(...trs);
-  const p=roster.find(x=>x.key===$('athlete').value);
-  const days=p?.days??[];
-  $('detail').textContent=p?label(p)+' · '+days.length+' date'+(days.length===1?'':'s')+' · '+days.reduce((a,d)=>a+d.n,0)+' usable pitches':'Import CSVs or load the sample roster to start.';
+  const scope=JSON.stringify([showSample,type]);
+  if(scope!==reviewScope){reviewScope=scope;clearDraft()}
+  review=planReview(rows,pens,type);
+  if(!review.some(player=>player.key===activePitcher))activePitcher=review[0]?.key??null;
+  const player=review.find(p=>p.key===activePitcher);
+  const scoped=roster.find(p=>p.key===activePitcher);
+  const history=scoped??(player?stats(rows).find(p=>p.key===activePitcher):null);
+  const days=history?.days??[];
+  $('heading-pitchers').textContent=player?.label??'Pitcher';
+  $('detail').textContent=days.length?(scoped?'':'All pitch types · ')+days.length+' date'+(days.length===1?'':'s')+
+    ' · '+days.reduce((a,d)=>a+d.n,0)+' pitches':'No sessions to display.';
+  $('flag-table').hidden=!type||!scoped;
+  $('raw-table').hidden=!$('flag-table').hidden;
+  $('latest-review').hidden=!player;
   $('history').replaceChildren(...days.map((d,i)=>{const tr=create('tr');tableRow(tr,[d.date,d.n,mph(d.velo),mph(d.max),rpm(d.spin),signed(i?d.velo-days[i-1].velo:null,mph)]);return tr}));
   plot(days,$('metric').value);
-  $('pens').replaceChildren(...(pens.get(p?.key)??[]).slice().reverse().map(s=>{
+  $('pens').replaceChildren(...(pens.get(activePitcher)??[]).slice().reverse().map(s=>{
     const tr=create('tr');
     const effort=s.conflict?['Conflicting values','warn']:s.partial?['Partly logged','warn']:s.effort==null?['Not logged','muted']:s.effort+'%';
     tableRow(tr,[s.date+(s.session?' / '+s.session:''),s.n,mph(s.velo),effort]);
     tableRow(tr,[s.baseline==null?'—':mph(s.baseline)+' ('+s.baselineCount+' dates)',signed(s.delta,mph),[s.flag,s.level+' severity']]);return tr;
   }));
   renderContacts(identities);
-  renderCoach(rows,pens,type);
-  renderInbox(pens,type,typeItems);
+  renderPlanLibrary();
+  renderPlayer(player,pens.get(activePitcher)?.at(-1));
+  renderStaff(pens,type);
+  $('review-import').hidden=!realRows.length||pending;
+  $('quick-import').disabled=pending;
   $('import').textContent=message;renderSaveState();
   $('issues').hidden=!notes.length;
   $('issueCount').textContent=notes.length+' import note'+(notes.length===1?'':'s');
   $('issueList').replaceChildren(...notes.slice(0,40).map(n=>create('li',n,'warn')));
   if(notes.length>40)$('issueList').append(create('li','Showing the first 40 notes.'));
 }
+let uploadedFromTop=false;
+$('quick-import').addEventListener('click',()=>{
+  if(pending)return;
+  uploadedFromTop=true;
+  $('files').click();
+});
+$('files').addEventListener('cancel',()=>{uploadedFromTop=false});
 $('files').addEventListener('change',async e=>{
   const files=[...e.target.files];if(!files.length||pending)return;
-  const priorType=$('type').value;
-  selections.clear();emailEntries.clear();pending=true;$('files').disabled=true;showSample=false;notes=[];render();
+  const priorType=$('type').value,quick=uploadedFromTop;
+  uploadedFromTop=false;$('staff-import-status').hidden=true;
+  clearDraft();pitchPickerReady=!!priorType;pending=true;$('files').disabled=true;showSample=false;notes=[];render();
   let count=0,dupes=0,trackmanFiles=0;const speed=$('trackman-speed').value||'mph';
   for(const f of files){
     try{if(f.size>10*1024*1024)throw Error('Over 10 MB. Split this file before importing.');
@@ -318,15 +337,23 @@ $('files').addEventListener('change',async e=>{
     }catch(err){notes.push(f.name+': '+err.message)}
   }
   message='Added '+count+' usable pitches from '+files.length+' file(s). '+dupes+' identical duplicates skipped. '+notes.length+' note(s).'+(trackmanFiles?' '+trackmanFiles+' TrackMan file(s), release speed read as '+({kmh:'km/h',ms:'m/s'}[speed]??'mph')+'.':'');
-  e.target.value='';$('files').disabled=false;pending=false;if($('remember').checked)persist();render(priorType);
+  e.target.value='';$('files').disabled=false;pending=false;if($('remember').checked)persist();render(priorType||undefined);
+  if(quick&&globalThis.location){
+    if(notes.length||saveFailure||!count)location.hash='import-sessions';
+    else{
+      $('staff-import-status').textContent=count.toLocaleString('en-US')+' pitches added.'+
+        ($('remember').checked?' Saved on this device.':' Not saved on this device.');
+      $('staff-import-status').hidden=false;location.hash='overview';
+    }
+  }
 });
 $('retry-roster-save').addEventListener('click',()=>{
   if(pending||$('retry-roster-save').hidden)return;
   persist();render();
 });
-$('sample').addEventListener('click',()=>{showSample=true;render('four-seam');if(globalThis.location)location.hash='overview'});
-$('real').addEventListener('click',()=>{showSample=false;render()});
-$('type').addEventListener('change',render);$('athlete').addEventListener('change',render);$('metric').addEventListener('change',render);
+$('sample').addEventListener('click',()=>{showSample=true;activePitcher=null;$('staff-import-status').hidden=true;render('four-seam');if(globalThis.location)document.getElementById('heading-overview').focus()});
+$('real').addEventListener('click',()=>{showSample=false;activePitcher=null;pitchPickerReady=false;render();if(globalThis.location)location.hash='overview'});
+$('type').addEventListener('change',()=>{pitchPickerReady=true;render()});$('metric').addEventListener('change',render);
 $('remember').addEventListener('change',()=>{
   const enabled=$('remember').checked;
   if(!enabled&&savedContacts.size&&!confirm('Turn off local roster saving and remove all saved roster emails?')){
@@ -341,7 +368,7 @@ $('clear').addEventListener('click',()=>{
   if(pending||!confirm('Clear the real roster and its saved emails? Original CSVs are unchanged.'))return;
   const before=realRows,wasLegacy=legacyRoster;
   realRows=[];legacyRoster=false;message='Clearing the real roster.';
-  if(persist(new Map())){selections.clear();emailEntries.clear();notes=[];message='Roster and saved emails cleared.'}
+  if(persist(new Map())){clearDraft();$('staff-import-status').hidden=true;notes=[];message='Roster and saved emails cleared.'}
   else{realRows=before;legacyRoster=wasLegacy;message='Roster was not cleared.'}
   render();
 });
@@ -384,7 +411,12 @@ if(desktop?.backup){
 }
 
 let plans=[],editingPlan=null,planSequence=0,planSaveFailed=false;
-let selections=new Map(),review=[],reviewScope='',planUploadVersion=0;
+let activePitcher=null,activePlan=null,review=[],reviewScope='',planUploadVersion=0,pitchPickerReady=false;
+function clearDraft(){activePlan=null;emailEntries.clear()}
+function selectPitcher(key){
+  if(key!==activePitcher){activePitcher=key;clearDraft();$('session-details').open=false}
+  render();
+}
 function cleanPlan(p){
   if(!p||!PLAN_TIERS.includes(p.tier)||typeof p.name!=='string'||typeof p.body!=='string')return null;
   const name=p.name.trim(),body=p.body.replace(/\r\n?/g,'\n').trim();
@@ -457,34 +489,35 @@ function renderPlanLibrary(){
   }));
 }
 function draftPreview(){
-  const drafts=[],selected=[];
-  for(const p of review){
-    const plan=plans.find(x=>x.id===selections.get(p.key)&&x.tier===p.tier);
-    if(!plan){selections.delete(p.key);continue}
-    selected.push({player:p,plan});
-    drafts.push('To: '+p.name+'\nPractice plan: '+plan.name+'\n\n'+plan.body);
-  }
-  $('plan-preview').value=(drafts.length&&showSample?'SYNTHETIC SAMPLE ROSTER · NOT FOR SHARING\n\n':'')+drafts.join('\n\n──────────\n\n');
-  $('draft-count').textContent=drafts.length?drafts.length+' draft'+(drafts.length===1?'':'s')+' ready to review. Nothing sent.':'No plans selected.';
-  $('inbox-drafts').textContent='Open drafts'+(drafts.length?' ('+drafts.length+')':'');
-  renderEmailDrafts(selected);
+  const player=review.find(p=>p.key===activePitcher);
+  const plan=player?.tier?plans.find(p=>p.id===activePlan&&p.tier===player.tier):null;
+  if(!plan)clearDraft();
+  renderEmailDraft(player,plan);
 }
-function renderCoach(rows,pens,type){
-  coachPlanControls.clear();
-  const scope=JSON.stringify([showSample,type]);
-  if(scope!==reviewScope){reviewScope=scope;selections.clear();emailEntries.clear()}
-  review=planReview(rows,pens,type);
-  $('review-context').textContent=showSample?'Synthetic roster · practice mode':review.length?'Imported roster · latest date per pitcher':'Import CSVs or load the sample roster.';
-  $('review-roster').replaceChildren(...review.map(p=>{
-    const tr=create('tr');
-    const status=p.reason?'Needs review: '+p.reason:p.tier+' · '+p.effort+'% effort';
-    tableRow(tr,[p.label,p.date,[status,'review-note'+(p.reason?' warn':'')]]);
-    const td=create('td'),choices=p.tier?plans.filter(x=>x.tier===p.tier):[];
-    if(choices.length)td.append(planChoice(p,choices,coachPlanControls,'Practice plan for '));
-    else td.textContent=p.tier?'No saved '+p.tier.toLowerCase()+' plans':'Hold for coach review';
-    tr.append(td);return tr;
-  }));
-  renderPlanLibrary();draftPreview();
+function renderPlayer(player,pen){
+  const status=$('player-review-status'),reason=$('player-review-reason'),choice=$('player-plan-choice');
+  choice.replaceChildren();
+  status.textContent=player?[player.date,player.reason?'Needs review':player.tier==='No flag'?'No drop flagged':player.tier+' velocity flag'].join(' · '):'';
+  status.className=player?.reason?'warn':player?.tier==='No flag'?'muted':'down';
+  reason.textContent=player?.reason??(player&&pen?.baseline!=null?
+    mph(pen.velo)+' at '+pen.effort+'% effort · '+(pen.delta<0?mph(-pen.delta)+' below ':pen.delta>0?mph(pen.delta)+' above ':'matches ')+mph(pen.baseline)+' baseline ('+pen.baselineCount+' dates).':'');
+  if(player?.tier){
+    const choices=plans.filter(p=>p.tier===player.tier);
+    if(choices.length){
+      const label=create('label','Practice plan '),select=create('select');
+      select.id='player-plan';
+      select.append(create('option','Choose a plan…'));select.children[0].value='';
+      for(const item of choices){const o=create('option',item.name);o.value=item.id;select.append(o)}
+      select.value=choices.some(p=>p.id===activePlan)?activePlan:'';
+      select.addEventListener('change',()=>{clearDraft();activePlan=select.value||null;draftPreview()});
+      label.htmlFor=select.id;label.append(select);choice.append(label);
+    }else{
+      const add=create('a','Add a plan for '+player.tier.toLowerCase());
+      add.setAttribute('href','#plans');add.addEventListener('click',()=>{$('plan-tier').value=player.tier});
+      choice.append(add);
+    }
+  }
+  draftPreview();
 }
 $('plan-form').addEventListener('submit',e=>{
   e.preventDefault();
@@ -497,7 +530,7 @@ $('plan-form').addEventListener('submit',e=>{
   if(editingPlan){
     const id=editingPlan;
     plans=plans.map(p=>p.id===id?{...clean,id}:p);
-    for(const [k,selected] of selections)if(selected===id)selections.delete(k);
+    if(activePlan===id)clearDraft();
   }else plans.push({...clean,id:nextPlanId()});
   resetPlanForm();savePlans('Plan saved.');render();
 });
@@ -687,25 +720,26 @@ function initDesktopEmail(){
 }
 initDesktopEmail();
 
-function renderEmailDrafts(selected){
-  const holder=$('email-drafts');
-  holder.replaceChildren();
-  $('email-intro').textContent=showSample?'Email is disabled for the synthetic roster.':
-    selected.length?'Saved addresses are prefilled. Confirm the recipient for each draft. Draft-only edits aren’t saved.':
-    'Choose a plan for a pitcher in your imported roster to prepare an email.';
-  if(showSample)return;
-  for(const [i,{player,plan}] of selected.entries()){
-    const item=create('article','','email-card'),body=playerEmailBody(player.name,plan);
+function renderEmailDraft(player,plan){
+    const holder=$('email-drafts');
+    holder.replaceChildren();
+    if(!player||!plan)return;
+    const body=playerEmailBody(player.name,plan);
+    if(showSample){
+      const box=create('div','','email-card'),preview=create('pre',body,'preview-text');
+      box.append(create('p','Sample preview · sending disabled','muted'),preview);holder.append(box);return;
+    }
+    const item=create('article','','email-card');
     const addressLabel=create('label','Player email address'),address=create('input');
     const consentLabel=create('label','','email-consent'),approved=create('input');
     const previewLabel=create('label','Email text'),preview=create('textarea');
-    const actions=create('div','','bar'),link=create('a','Open email draft','email-link'),copy=create('button','Select email text');
+    const actions=create('div','','bar'),link=create('a','Open email draft','email-link'),copy=create('button','Copy text');
     const status=create('p','','muted');
     const direct=desktop?.sendMail?create('button','Review and send email'):null;
     let sending=false;
     status.setAttribute('role','status');
     for(const [el,label,stem] of [[address,addressLabel,'address'],[approved,consentLabel,'confirm'],[preview,previewLabel,'text']]){
-      el.id='email-'+stem+'-'+i;label.htmlFor=el.id;
+      el.id='email-'+stem;label.htmlFor=el.id;
     }
     address.type='email';address.autocomplete='off';address.spellcheck=false;address.maxLength=254;
     address.setAttribute('aria-label','Email address for '+player.name);
@@ -717,7 +751,10 @@ function renderEmailDrafts(selected){
     address.value=value.address;approved.checked=value.approved;
     consentLabel.append(approved,create('span','I verified this address and the player agreed to receive practice plans.'));
     preview.readOnly=true;preview.rows=4;preview.value=body;
-    copy.type='button';copy.addEventListener('click',()=>{preview.focus();preview.select();status.textContent='Email text selected. Copy it into your email app.'});
+    copy.type='button';copy.addEventListener('click',async()=>{
+      try{await navigator.clipboard.writeText(body);status.textContent='Email text copied.'}
+      catch{preview.focus();preview.select();status.textContent='Email text selected. Copy it into your email app.'}
+    });
     const update=()=>{
       const valid=singleMailbox(address.value),url=valid&&approved.checked?emailDraftLink(valid,body):null;
       approved.disabled=!valid;
@@ -768,120 +805,64 @@ function renderEmailDrafts(selected){
       });
       actions.append(direct);
     }
-    item.append(create('h3',player.name),addressLabel,address,consentLabel,create('p','Subject: '+EMAIL_SUBJECT,'muted'),previewLabel,preview,actions,status);
+    item.append(addressLabel,address,consentLabel,create('p','Subject: '+EMAIL_SUBJECT,'muted'),previewLabel,preview,actions,status);
     holder.append(item);update();
-  }
-}
-
-
-const coachPlanControls=new Map(),inboxPlanControls=new Map();
-function planChoice(player,choices,controls,label){
-  const select=create('select','','review-choice');
-  select.setAttribute('aria-label',label+player.label);
-  select.append(create('option','Choose a plan…'));select.children[0].value='';
-  for(const item of choices){const o=create('option',item.name);o.value=item.id;select.append(o)}
-  select.value=choices.some(item=>item.id===selections.get(player.key))?selections.get(player.key):'';
-  controls.set(player.key,select);
-  select.addEventListener('change',()=>{
-    if(select.value)selections.set(player.key,select.value);else selections.delete(player.key);
-    for(const map of [coachPlanControls,inboxPlanControls]){
-      const other=map.get(player.key);
-      if(other&&other!==select)other.value=select.value;
-    }
-    draftPreview();
-  });
-  return select;
 }
 function inboxEntries(people,pens,type){
   const rank={High:0,Notable:1,Mild:2};
-  if(!type||type===UNTAGGED)return [];
+
   return people.map(player=>{
     const pen=pens.get(player.key)?.at(-1);
     const state=player.reason?'ungraded':player.tier==='No flag'?'routine':'flagged';
     return {player,pen:pen?.date===player.date?pen:null,state,order:rank[player.tier]??(state==='ungraded'?3:4)};
   }).sort((a,b)=>a.order-b.order||b.player.date.localeCompare(a.player.date)||a.player.label.localeCompare(b.player.label));
 }
-function renderInbox(pens,type,typeItems){
-  inboxPlanControls.clear();
-  const named=typeItems.filter(([key])=>key&&key!==UNTAGGED);
-  opts('inbox-type',[['','Choose a pitch type'],...named]);
-  $('inbox-type').value=named.some(([key])=>key===type)?type:'';
-  $('inbox-type').disabled=!named.length||pending;
-  $('inbox-mode').textContent=showSample?'Synthetic sample':review.length?'Imported roster':'No roster loaded';
-  $('inbox-toolbar').hidden=!review.length;
+function renderStaff(pens,type){
+  const entries=pending?[]:inboxEntries(review,pens,type);
   $('inbox-welcome').hidden=review.length>0||pending;
-  const rows=pending?[]:inboxEntries(review,pens,type);
-  const filter=$('inbox-filter').value||'attention';
-  $('inbox-filter').disabled=!rows.length;
-  const states=[['flagged','Velocity flags','down'],['ungraded','Needs review','warn'],['routine','No drop flagged','up']];
-  $('inbox-summary').replaceChildren(...(rows.length?states.map(([state,label,cls])=>{
-    const stat=create('div','','inbox-stat');
-    stat.append(create('strong',String(rows.filter(x=>x.state===state).length),cls),create('span',label));
-    return stat;
-  }):[]));
-  const visible=rows.filter(x=>filter==='all'||(filter==='attention'?x.state!=='routine':x.state===filter));
-  $('inbox-status').textContent=pending?'Reading CSVs…':
-    !review.length?'':
-    !named.length?'No named pitch types found. Check the pitch-type column in your CSV. The app won’t grade mixed or untagged pitches.':
-    !rows.length?'Choose a named pitch type to review the roster.':
-    !visible.length&&filter==='attention'?'No flags or missing grades for this pitch type. Select All pitchers to see the graded outings.':
-    !visible.length?'No pitchers in this view.':
-    'Showing '+visible.length+' of '+rows.length+' pitchers · latest imported outing per pitcher';
-  $('inbox-cards').replaceChildren(...visible.map(({player,pen,state})=>{
-    const card=create('article','','inbox-card');card.setAttribute('data-state',state);
-    const flag=state==='ungraded'?'Needs review':state==='routine'?'No drop flagged':player.tier+' velocity flag';
-    const color=state==='ungraded'?'warn':state==='routine'?'up':'down';
-    card.append(create('h3',player.label),create('p',flag+' · '+player.date,color));
-    if(state==='ungraded')card.append(create('p',player.reason+'. No plan suggested.','muted'));
-    else if(pen){
-      const delta=pen.delta;
-      const shift=delta<0?mph(-delta)+' below':delta>0?mph(delta)+' above':'At';
-      card.append(create('p',mph(pen.velo)+' at '+pen.effort+'% effort · '+shift+' the '+mph(pen.baseline)+' similar-effort baseline.'));
-      card.append(create('p','Baseline: '+pen.baselineCount+' earlier dates. Current outing: '+pen.n+' usable pitches.','muted'));
-    }
-    const actions=create('div','','bar');
-    if(state!=='ungraded'){
-      const choices=plans.filter(x=>x.tier===player.tier);
-      if(choices.length)actions.append(planChoice(player,choices,inboxPlanControls,'Inbox plan for '));
-      else{
-        const add=create('a','Add a '+player.tier.toLowerCase()+' plan');
-        add.setAttribute('href','#coach-plans');actions.append(add);
-      }
-    }
-    const history=create('a','Pitcher history');
-    history.setAttribute('href','#pitcher-history');
-    history.setAttribute('aria-label','Pitcher history for '+player.label);
-    history.addEventListener('click',()=>{
-      const exists=Array.from($('athlete').children).some(x=>x.value===player.key);
-      if(!exists){
-        // A latest outing can lack this pitch type entirely; show full history instead.
-        $('type').value='';render();
-      }
-      $('athlete').value=player.key;render();
+  $('coach-inbox').hidden=pending;
+  $('inbox-status').textContent=pending?'Reading CSVs…':entries.length?
+    entries.length+' pitcher'+(entries.length===1?'':'s')+
+    (type&&type!==UNTAGGED?' · '+entries.filter(x=>x.state==='flagged').length+' flagged':' · choose a pitch type to see flags'):'';
+  $('inbox-cards').replaceChildren(...entries.map(({player,pen,state})=>{
+    const link=create('a','','staff-row');
+    link.setAttribute('href','#pitcher-history');
+    link.setAttribute('aria-label','Review '+player.label);
+    const lead=create('div','','staff-player');
+    lead.append(create('strong',player.label),create('small',player.date));
+    const flag=!type||type===UNTAGGED?'':state==='ungraded'?'Needs review':state==='routine'?'No drop flagged':player.tier+' flag';
+    link.append(lead,create('span',pen?mph(pen.velo):'','staff-speed'),
+      create('span',flag,'staff-flag '+(state==='ungraded'?'warn':state==='routine'?'muted':'down')),
+      create('span','›','staff-chevron'));
+    link.children[3].setAttribute('aria-hidden','true');
+    link.addEventListener('click',e=>{
+      if(e?.metaKey||e?.ctrlKey||e?.shiftKey||e?.altKey)return;
+      selectPitcher(player.key);
     });
-    actions.append(history);card.append(actions);return card;
+    return link;
   }));
 }
-$('inbox-type').addEventListener('change',()=>{$('type').value=$('inbox-type').value;render()});
-$('inbox-filter').addEventListener('change',render);
 
 function initWorkspace(){
-  const views=['overview','pitchers','plans','send','data'];
+  const views=['overview','pitchers','plans','data'];
+  const navViews=['overview','plans','data'];
   const routes={'coach-inbox':'overview','pitcher-history':'pitchers','bullpen-review':'pitchers',
-    'coach-plans':'plans','review-drafts':'send','desktop-email':'send','import-sessions':'data',
+    'coach-plans':'plans','review-drafts':'pitchers','send':'pitchers','desktop-email':'data','import-sessions':'data',
     'data-storage':'data','desktop-backup':'data','contact-section':'data'};
   function showView(moveFocus){
     const hash=location.hash.slice(1);
     if(hash==='workspace')return;
     const current=views.includes(hash)?hash:Object.hasOwn(routes,hash)?routes[hash]:'overview';
-    for(const view of views){
-      $(view).hidden=view!==current;
-      if(view===current)$('nav-'+view).setAttribute('aria-current','page');
+    for(const view of views)$(view).hidden=view!==current;
+    const staff=current==='overview'||current==='pitchers';
+    $('staff-controls').hidden=!staff;
+    for(const view of navViews){
+      if(view===(staff?'overview':current))$('nav-'+view).setAttribute('aria-current','page');
       else $('nav-'+view).removeAttribute('aria-current');
     }
     if(!moveFocus)return;
-    const target=Object.hasOwn(routes,hash)?$(hash):null;
-    if(hash==='desktop-email'||hash==='desktop-backup')target.open=true;
+    const target=current!=='pitchers'&&Object.hasOwn(routes,hash)?$(hash):null;
+    if(target&&(hash==='desktop-email'||hash==='desktop-backup'))target.open=true;
     const focus=target?.querySelector('h3, summary')??$('heading-'+current);
     if(target&&focus.tagName!=='SUMMARY')focus.tabIndex=-1;
     focus.focus({preventScroll:true});

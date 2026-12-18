@@ -113,11 +113,12 @@ async function upload(client, file, rows) {
 }
 
 async function navigate(app,id,view) {
-  await app.js(link=>document.getElementById(link).click(),id);
+  await app.js(link=>document.querySelector(link).click(),id);
   await until('workspace view '+view,()=>app.js(name=>{
     const visible=[...document.querySelectorAll('.view:not([hidden])')];
+    const nav=name==='pitchers'?'overview':name;
     return visible.length===1&&visible[0].id===name&&
-      document.getElementById('nav-'+name).getAttribute('aria-current')==='page';
+      document.getElementById('nav-'+nav).getAttribute('aria-current')==='page';
   },view));
 }
 
@@ -139,14 +140,14 @@ async function main() {
       await until('default overview and loaded stylesheet',()=>app.js(()=>
         !document.querySelector('#overview').hidden && document.querySelector('#data').hidden &&
         getComputedStyle(document.querySelector('.app-shell')).display==='grid'));
-      await navigate(app,'nav-plans','plans');
+      await navigate(app,'#nav-plans','plans');
       await app.js(() => {
         document.querySelector('#plan-tier').value = 'High';
         document.querySelector('#plan-name').value = 'Synthetic review plan';
         document.querySelector('#plan-body').value = 'Review the next session together.';
         document.querySelector('#plan-form').requestSubmit();
       });
-      await navigate(app,'nav-data','data');
+      await navigate(app,'#nav-data','data');
       await app.js(()=>document.querySelector('#remember').click());
       await upload(app,first,10);
     });
@@ -154,25 +155,17 @@ async function main() {
       await until('saved plan and prior sessions restored', () => app.js(() =>
         document.querySelector('#import').textContent.includes('Saved roster loaded. 10 usable pitches') &&
         document.querySelector('#plan-library').textContent.includes('Synthetic review plan')));
-      await navigate(app,'nav-data','data');
+      await navigate(app,'#nav-data','data');
       await upload(app,next,15);
-      await navigate(app,'nav-overview','overview');
+      await navigate(app,'#nav-overview','overview');
+      await until('expected velocity flag',()=>app.js(()=>
+        document.querySelector('#inbox-cards').textContent.includes('High flag')));
+      await navigate(app,'.staff-row','pitchers');
       await app.js(() => {
-        const select = document.querySelector('#inbox-type');
-        select.value = 'four-seam';
+        const select=document.querySelector('#player-plan');
+        select.value=[...select.options].find(o=>o.textContent==='Synthetic review plan').value;
         select.dispatchEvent(new Event('change',{bubbles:true}));
       });
-      await until('expected velocity flag', () => app.js(() => {
-        const inbox = document.querySelector('#inbox-cards');
-        return inbox.textContent.includes('High velocity flag') &&
-          [...inbox.querySelectorAll('option')].some(o => o.textContent === 'Synthetic review plan');
-      }));
-      await app.js(() => {
-        const select = document.querySelector('#inbox-cards select');
-        select.value = [...select.options].find(o => o.textContent === 'Synthetic review plan').value;
-        select.dispatchEvent(new Event('change',{bubbles:true}));
-      });
-      await navigate(app,'inbox-drafts','send');
       await app.js(() => {
         const email = document.querySelector('#email-drafts input[type=email]');
         email.value = 'pitcher@example.test';
@@ -184,7 +177,7 @@ async function main() {
         return drafts.querySelector('textarea')?.value.includes('Review the next session together.') &&
           !!drafts.querySelector('a[href^="mailto:pitcher@example.test?subject="]:not([hidden])');
       }));
-      await navigate(app,'nav-data','data');
+      await navigate(app,'#nav-data','data');
       await upload(app,next,15);
       await until('duplicate pitches skipped', () => app.js(() =>
         document.querySelector('#import').textContent.includes('5 identical duplicates skipped')));
@@ -200,22 +193,18 @@ async function main() {
         document.querySelector('#import').textContent.includes('Saved roster loaded. 15 usable pitches') &&
         document.querySelector('#plan-library').textContent.includes('Synthetic review plan') &&
         !document.querySelector('#desktop-backup').hidden));
+      await navigate(app,'#nav-data','data');
       await upload(app,next,15);
       await until('restored session still deduplicates',()=>app.js(()=>
         document.querySelector('#import').textContent.includes('5 identical duplicates skipped')));
-      await navigate(app,'nav-data','data');
+      await navigate(app,'#nav-data','data');
       await upload(app,mixed,21);
-      await navigate(app,'nav-overview','overview');
-      await app.js(()=>{
-        const type=document.querySelector('#inbox-type');
-        type.value='four-seam';
-        type.dispatchEvent(new Event('change',{bubbles:true}));
-      });
-      await until('partly logged effort stays ungraded and blocks plans',()=>app.js(()=>{
-        const card=document.querySelector('#inbox-cards article');
-        return card?.textContent.includes('Effort missing on some pitches. No plan suggested.') &&
-          !card.querySelector('select') && document.querySelector('#history tr:last-child')?.textContent.includes('89.2 mph');
-      }));
+      await navigate(app,'#nav-overview','overview');
+      await navigate(app,'.staff-row','pitchers');
+      await until('partly logged effort stays ungraded and blocks plans',()=>app.js(()=>
+        document.querySelector('#player-review-reason').textContent==='Effort missing on some pitches' &&
+        !document.querySelector('#player-plan') &&
+        document.querySelector('#pens tr:first-child')?.textContent.includes('89.2 mph')));
     });
     console.log('Windows smoke passed: installed app, local roster and plan after relaunch, append, flag, duplicate prevention and backup restore on a clean profile.');
   } finally {

@@ -3,13 +3,11 @@ STAFFLINE  |  QUICK START
 Windows preview: open Staffline.
 Browser: extract the whole download, then open Pitcher_Tracker.html.
 
-1. Select Try sample data to see the Overview, or choose Import CSVs.
-2. On Overview, select a pitch type to review comparable-effort flags.
-3. Open Pitcher history to see raw trends and the effort behind a flag.
-4. Create a reusable plan in Practice plans. Pick it for a player, then
-   open Send plans to review the address and message. Nothing sends by itself.
-5. Data & settings holds import options, roster emails and local storage.
-   The Windows app can also back up your saved pitches and practice plans.
+1. Choose Import CSV, or try the sample data from an empty staff.
+2. Pick a pitch type and open a pitcher to check their latest outing.
+3. Choose a practice plan and review the email right there. Nothing sends
+   by itself. Manage reusable plans in Practice plans.
+4. Use Settings for import options, roster emails, local storage and backups.
 
 Perceived effort comes from effort_pct in the CSV. If it's missing,
 Staffline can show velocity trends but won't grade the outing.

@@ -19,21 +19,18 @@ reload. Keep the source CSVs and use **Retry roster save** if storage becomes
 available. If another tab changed the saved copy, retain the CSVs and reload
 before saving again. Browser storage is not a backup.
 
-## Coach Inbox
+## Reviewing the staff
 
-Open Staffline, import CSVs (or choose **Try sample data**), then pick a
-named pitch type in **Coach Inbox**. Each pitcher is reviewed on their latest
-imported date. The default **Needs attention** view shows velocity flags and
-ungraded outings separately. Use **All pitchers** to include graded outings
-with no drop flagged. Missing effort, incomplete baselines, and uncertain
-identities are review holds, not healthy or poor outcomes.
+Use **Import CSV** from anywhere. Use **Settings → Import options** first
+if your TrackMan export is not in mph. Imports with notes open Settings;
+clean imports from the top button return you to the staff.
 
-Flag cards show the current average, reported effort, comparable baseline,
-and sample counts. Open **Pitcher history** for the details. Pick a saved
-coach plan on an eligible card, then follow **Open drafts** to preview and
-open the individual email. No emails are sent automatically. For a sample
-walkthrough, use **Try sample data**: Jordan Lee is flagged,
-Casey Brooks needs review, and Alex Rivera appears under **All pitchers**.
+Pick a pitch type above the roster. The staff lists the latest outing per
+pitcher, with the highest flags first, then ungraded outings, then outings
+with no drop flagged. Open a pitcher to see why they were flagged, view their
+chart, or expand **Session numbers**. With **All pitch types**, Staffline
+shows trends only. For a demonstration with no team data, choose **Try sample
+data** on an empty roster.
 
 ## CSV format
 
@@ -89,21 +86,21 @@ Save up to three options each for **No flag**, **Mild**, **Notable**, and
 edited or removed and are saved in this browser, separately from roster data.
 Use a trusted device and keep the original plans; browser storage is not a backup.
 
-Select a named pitch type, then open **Send plans**. Choose one plan per
-pitcher where the latest date has a usable flag. The tracker holds missing or
+Select a named pitch type, open a pitcher from **Staff**, then choose a plan
+under **Latest outing** if the outing has an eligible flag. The tracker holds missing or
 conflicting data, older flags, and multiple same-day sessions for coach review.
 A velocity flag alone does not prescribe a workload. Check in with the player
-before selecting a plan. Draft selections reset on roster or pitch-type changes
-and are not stored across reloads.
+before selecting a plan. A draft is for the pitcher you have open. Switching pitchers, importing, or
+changing the pitch type clears it; drafts do not persist across reloads.
 
-For email, choose a plan for a player on your imported roster. In **Send plans → Player emails**, enter one address and confirm that it is correct and the
+For email, choose a plan for a player on your imported roster. In the draft below the chosen plan, enter one address and confirm that it is correct and the
 player has agreed to receive plans. **Open email draft** pre-fills your default
 mail app with only the player's address, subject, and plan text. Review it
 there and press Send yourself. Browser mode does not send or track delivery. If the email app doesn't open or the plan cannot be
 prefilled, select and copy the provided email text into your email app.
 ### Saved roster emails
 
-On a trusted device, turn on roster saving under **Data & settings**, then
+On a trusted device, turn on roster saving under **Settings**, then
 open **Roster emails**. Select a player by ID, confirm
 their identity, email and opt-in, then save. Use the same entry to update the
 address, or **Remove saved email** to delete it. Saved emails don't sync, and
@@ -155,7 +152,7 @@ persists. Do not send an email during a smoke test.
 
 ### Coach-confirmed email (Windows preview)
 
-In **Send plans → Set up Gmail sending on this PC**, set a Gmail sender
+In **Settings → Set up Gmail sending on this PC**, set a Gmail sender
 using a Google app password (not the account password). Google may require
 2-Step Verification and may not offer app passwords for some accounts:
 https://support.google.com/accounts/answer/185833
@@ -180,7 +177,7 @@ sending live mail.
 
 ### Desktop: back up and restore this PC's saved data
 
-Open **Data & settings → Local storage → Backup and restore**. **Save backup** saves a
+Open **Settings → Local storage → Backup and restore**. **Save backup** saves a
 `.staffline-backup` file with your saved roster, pitch history, and practice
 plans. Keep it somewhere private: it contains athlete names and pitch data.
 It does not contain saved roster emails, the private test player, mail history,
