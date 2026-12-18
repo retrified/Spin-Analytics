@@ -41,7 +41,11 @@ Use the [blank template](../templates/bullpen.csv), or see the examples in
 `samples/`. Each row is a pitch. Use YYYY-MM-DD dates, mph, RPM, and a
 unique pitch number within each session. Mark perceived effort with a whole
 number from 1 to 100 in `effort_pct`; leave it empty if unknown. Use
-consistent effort within each bullpen. To correct previously imported
+effort on every imported pitch; partial or conflicting effort leaves the bullpen
+ungraded and out of future flag baselines. Keep warm-ups separate from working
+pitches (for example, use a separate warm-up session ID or import a working-only
+copy you’ve verified). Staffline never guesses which pitches are warm-ups or
+fills in missing effort. To correct previously imported
 records, clear the roster and re-import your corrected source files.
 
 A severity flag compares the same pitcher and pitch type against the median

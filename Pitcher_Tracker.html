@@ -41,7 +41,7 @@
 <p id="detail" class="muted"></p><svg id="chart" viewBox="0 0 620 176" role="img" aria-label="Average by session date"></svg>
 <div class="scroll"><table><thead><tr><th>Date</th><th>Usable pitches</th><th>Avg velo</th><th>Peak velo</th><th>Avg spin</th><th>Velo vs previous date</th></tr></thead><tbody id="history"></tbody></table></div></section>
 <section id="bullpen-review"><h3>Bullpen review</h3>
-<p class="muted">Perceived effort is read from the CSV’s <code>effort_pct</code> column. Select one pitch type to see velocity flags. If effort is missing or conflicting, the velocity trend still appears but the bullpen isn’t graded.</p>
+<p class="muted">Perceived effort is read from the CSV’s <code>effort_pct</code> column. Select one pitch type to see velocity flags. The bullpen needs one consistent effort value recorded on every imported pitch to receive a flag. Missing or conflicting effort still allows raw trends.</p>
 <div class="scroll"><table><thead><tr><th>Date / session</th><th>Usable pitches</th><th>Average velo</th><th>Perceived effort (CSV)</th><th>Similar-effort baseline</th><th>Velo vs baseline</th><th>Velocity flag</th></tr></thead><tbody id="pens"></tbody></table></div>
 <details class="secondary"><summary>How flags are calculated</summary><p class="muted">Baseline: median of up to three earlier outings on distinct dates, within 10 effort percentage points, with at least five usable pitches each. A flag needs two baseline dates and five usable pitches in the current bullpen.</p>
 <small>Drop thresholds: mild ≥0.5 mph, notable ≥1.0 mph, high ≥2.0 mph. These are review flags, not coaching, health, or talent grades.</small></details></section>

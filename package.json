@@ -1,7 +1,7 @@
 {
   "name": "staffline",
   "productName": "Staffline",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Local-first pitching staff dashboard",
   "author": "Staffline",
   "private": true,

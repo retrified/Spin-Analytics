@@ -133,15 +133,19 @@ const penKey=r=>JSON.stringify([athleteKey(r),r.date,norm(r.session)]);
 function penStats(rows,type){
   const groups=new Map(),byAthlete=new Map();
   for(const r of rows){
-    const k=penKey(r), s=groups.get(k)??{key:k,athlete:athleteKey(r),date:r.date,session:r.session,n:0,velo:0,efforts:new Set()};
-    for(const v of r.effortValues??[r.effort])if(Number.isInteger(v)&&v>=1&&v<=100)s.efforts.add(v);
+    const k=penKey(r), s=groups.get(k)??{key:k,athlete:athleteKey(r),date:r.date,session:r.session,n:0,velo:0,efforts:new Set(),missingEffort:0};
+    const logged=(r.effortValues??[r.effort]).filter(v=>Number.isInteger(v)&&v>=1&&v<=100);
+    if(!logged.length)s.missingEffort++;
+    for(const v of logged)s.efforts.add(v);
     if(typeMatch(r,type)){s.n++;s.velo+=r.velo}
     groups.set(k,s);
   }
   for(const s of groups.values()){
     if(!s.n)continue;
     s.velo/=s.n;
-    s.effort=s.efforts.size===1?[...s.efforts][0]:null;
+    // One logged effort is not evidence for unlabeled pitches in the same outing.
+    s.partial=s.missingEffort>0&&s.efforts.size>0;
+    s.effort=s.efforts.size===1&&!s.partial?[...s.efforts][0]:null;
     s.conflict=s.efforts.size>1;
     if(!byAthlete.has(s.athlete))byAthlete.set(s.athlete,[]);
     byAthlete.get(s.athlete).push(s);
@@ -152,6 +156,7 @@ function penStats(rows,type){
       const no=label=>{s.flag=label;s.level='muted';s.baseline=null;s.delta=null;s.baselineCount=0};
       if(!type){no('Select one pitch type');continue}
       if(s.conflict){no('Conflicting effort entries');continue}
+      if(s.partial){no('Effort missing on some pitches');continue}
       if(s.effort==null){no('Effort not logged');continue}
       if(s.n<5){no('Fewer than 5 usable pitches');continue}
       const matching=new Map();
@@ -287,7 +292,7 @@ function render(preferredType){
   plot(days,$('metric').value);
   $('pens').replaceChildren(...(pens.get(p?.key)??[]).slice().reverse().map(s=>{
     const tr=create('tr');
-    const effort=s.conflict?['Conflicting values','warn']:s.effort==null?['Not logged','muted']:s.effort+'%';
+    const effort=s.conflict?['Conflicting values','warn']:s.partial?['Partly logged','warn']:s.effort==null?['Not logged','muted']:s.effort+'%';
     tableRow(tr,[s.date+(s.session?' / '+s.session:''),s.n,mph(s.velo),effort]);
     tableRow(tr,[s.baseline==null?'—':mph(s.baseline)+' ('+s.baselineCount+' dates)',signed(s.delta,mph),[s.flag,s.level+' severity']]);return tr;
   }));

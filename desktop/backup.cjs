@@ -18,6 +18,14 @@ function row(r) {
      !(r.effort===null||(Number.isInteger(r.effort)&&r.effort>=1&&r.effort<=100)))
     throw Error('Backup has an invalid pitch record.');
   const out=pick(r,['athlete','date','pitch','velo','spin','type','session','effort']);
+  // Keep reconciled effort (including conflicts) from identical pitch reimports.
+  if(r.effortValues!==undefined){
+    const values=r.effortValues;
+    if(!Array.isArray(values)||values.length<1||values.length>100||
+       values.some(v=>!Number.isInteger(v)||v<1||v>100)||new Set(values).size!==values.length)
+      throw Error('Backup has invalid reconciled pitch effort.');
+    out.effortValues=values;
+  }
   if(r.source!==undefined){
     const s=r.source;
     if(!record(s)||!['roster','trackman'].includes(s.kind)||!str(s.id,2048)||!str(s.team,2048)||

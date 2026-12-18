@@ -128,8 +128,12 @@ async function main() {
   const profile = path.join(temp,'profile');
   const first = path.join(temp,'first.csv');
   const next = path.join(temp,'next.csv');
+  const mixed = path.join(temp,'mixed.csv');
   fixture(first,[['2027-01-04',91],['2027-01-11',91]]);
   fixture(next,[['2027-01-18',88]]);
+  fixture(mixed,[['2027-01-25',91]]);
+  fs.appendFileSync(mixed,'\nSynthetic Pitcher,2027-01-25,6,80,2250,Four-seam,pen,,synthetic-1');
+
   try {
     await runApp(exe, profile, async app => {
       await until('default overview and loaded stylesheet',()=>app.js(()=>
@@ -199,6 +203,19 @@ async function main() {
       await upload(app,next,15);
       await until('restored session still deduplicates',()=>app.js(()=>
         document.querySelector('#import').textContent.includes('5 identical duplicates skipped')));
+      await navigate(app,'nav-data','data');
+      await upload(app,mixed,21);
+      await navigate(app,'nav-overview','overview');
+      await app.js(()=>{
+        const type=document.querySelector('#inbox-type');
+        type.value='four-seam';
+        type.dispatchEvent(new Event('change',{bubbles:true}));
+      });
+      await until('partly logged effort stays ungraded and blocks plans',()=>app.js(()=>{
+        const card=document.querySelector('#inbox-cards article');
+        return card?.textContent.includes('Effort missing on some pitches. No plan suggested.') &&
+          !card.querySelector('select') && document.querySelector('#history tr:last-child')?.textContent.includes('89.2 mph');
+      }));
     });
     console.log('Windows smoke passed: installed app, local roster and plan after relaunch, append, flag, duplicate prevention and backup restore on a clean profile.');
   } finally {

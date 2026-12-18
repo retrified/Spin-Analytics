@@ -9,7 +9,7 @@ const [roster,plans]=backup.coachKeys;
 const audit='staffline-mail-audit', player='staffline-private-test-player';
 const fixture={rosterSchema:3,legacyRoster:false,rows:[
   {athlete:'Synthetic Pitcher',date:'2027-02-01',pitch:1,velo:91,spin:2200,type:'Four-seam',session:'pen',effort:90,source:{kind:'trackman',id:'001',team:'Test'}},
-  {athlete:'Synthetic Pitcher',date:'2027-02-08',pitch:2,velo:90,spin:null,type:'Four-seam',session:'followup',effort:null,source:{kind:'trackman',id:'001',team:'Test'}},
+  {athlete:'Synthetic Pitcher',date:'2027-02-08',pitch:2,velo:90,spin:null,type:'Four-seam',session:'followup',effort:null,effortValues:[80,90],source:{kind:'trackman',id:'001',team:'Test'}},
 ],contacts:[['placeholder',{name:'Synthetic Pitcher',email:'player@example.test'}]]};
 const plan=[{tier:'High',name:'Synthetic review plan',body:'Review the next bullpen.',id:'7'}];
 test('Backup round trip on a clean profile, appends, and excludes contact, credentials, test and audit',()=>{

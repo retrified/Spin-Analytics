@@ -27,6 +27,31 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   assert.equal(run("penStats([...pack('2027-01-01',92,90,6,'AM'),...pack('2027-01-01',92,90,6,'PM'),...pack('2027-01-03',90,90)],'four-seam').get('one').at(-1).flag"),'Need 2 similar-effort dates');
   const conflict=run("penStats([...base,...pack('2027-01-03',90,95),{...pack('2027-01-03',90,80)[0],pitch:7}],'four-seam').get('one').at(-1).flag");
   assert.equal(conflict,'Conflicting effort entries');
+
+  // A partially tagged TrackMan export cannot turn an unchanged working set into a High flag.
+  const effortHeader='PitchNo,Date,Pitcher,PitcherId,PitcherTeam,RelSpeed,SpinRate,TaggedPitchType,SessionID,effort_pct,PitchIntentX';
+  const trackPen=(date,velocities,efforts)=>velocities.map((v,j)=>
+    [j+1,date,'Synthetic Pitcher','00101','TEST',v,2250,'Four-Seam','pen',efforts[j]??'',0.2].join(','));
+  const priorOne=trackPen('2027-01-08',Array(8).fill(91),Array(8).fill(90));
+  const priorTwo=trackPen('2027-01-15',Array(8).fill(91),Array(8).fill(90));
+  const latestClean=trackPen('2027-01-22',Array(6).fill(91),Array(6).fill(90));
+  const latestMixed=trackPen('2027-01-22',[80,80,91,91,91,91,91,91],['','',90,90,90,90,90,90]);
+  const latestConflict=trackPen('2027-01-22',[80,80,91,91,91,91,91,91],[70,70,90,90,90,90,90,90]);
+  const noEffortOnlyLocation=trackPen('2027-01-22',Array(6).fill(91),[]);
+  const priorMixed=trackPen('2027-01-15',[80,80,91,91,91,91,91,91],['','',90,90,90,90,90,90]);
+  const inspectPen=(...pens)=>report("Array.from(penStats(parseFile("+JSON.stringify([effortHeader,...pens.flat()].join('\n'))+",'trackman.csv').rows,'four-seam').values())[0].at(-1)");
+  const held=inspectPen(priorOne,priorTwo,latestMixed);
+  assert.equal(held.velo,88.25,'all imported pitches remain visible in the raw trend');
+  assert.equal(held.flag,'Effort missing on some pitches');
+  assert.equal(held.baseline,null);
+  assert.equal(held.effort,null);
+  assert.equal(inspectPen(priorOne,priorTwo,latestClean).flag,'No flag');
+  assert.equal(inspectPen(priorOne,priorTwo,latestConflict).flag,'Conflicting effort entries');
+  assert.equal(inspectPen(priorOne,priorTwo,noEffortOnlyLocation).flag,'Effort not logged');
+  assert.equal(inspectPen(priorOne,priorMixed,latestClean).flag,'Need 2 similar-effort dates');
+  assert.equal(inspectPen(priorOne,priorTwo,latestClean.slice(0,4)).flag,'Fewer than 5 usable pitches');
+  const recovered=run("penStats(merge([...base,...pack('2027-01-03',90,null)],pack('2027-01-03',90,90)).rows,'four-seam').get('one').at(-1).flag");
+  assert.equal(recovered,'High','explicit effort on every exact duplicate reconciles missing values');
   assert.equal(run("parseFile('pitch,velocity,spin,effort_pct\\n1,92,2200,101','A__2027-01-05.csv').rows[0].effort"),null);
   assert.equal(run("parseFile('pitch,velocity,spin,effort_pct\\n1,92,2200,95%','A__2027-01-05.csv').rows[0].effort"),95);
   node('type').value='four-seam';node('type').handlers.change();node('athlete').value='jordan lee';node('athlete').handlers.change();
