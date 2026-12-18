@@ -1,12 +1,12 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const src=fs.readFileSync('tracker.js','utf8');
 const st=new Map(),nodes=new Map();
-let rosterLimit=Infinity;
+let rosterLimit=Infinity,confirmed=true;
 const legacyKey=src.match(/KEY='([^']+)'/)[1];
 st.set(legacyKey,JSON.stringify({rows:[],effortOverrides:{legacy:72}}));
 function el(){return {value:'',textContent:'',handlers:{},children:[],append(...n){this.children.push(...n)},replaceChildren(...n){this.children=n;if(n[0]?.value!==undefined)this.value=n[0].value},setAttribute(){},removeAttribute(){},focus(){},addEventListener(k,v){this.handlers[k]=v}}}
 const node=id=>{if(!nodes.has(id))nodes.set(id,el());return nodes.get(id)};
-const ctx=vm.createContext({document:{getElementById:node,createElement:el,createElementNS:el},confirm:()=>true,localStorage:{getItem:k=>st.get(k),setItem:(k,v)=>{if(k===legacyKey&&v.length>rosterLimit){const e=Error("Full");e.name="QuotaExceededError";throw e}st.set(k,v)},removeItem:k=>st.delete(k)}});
+const ctx=vm.createContext({document:{getElementById:node,createElement:el,createElementNS:el},confirm:()=>confirmed,localStorage:{getItem:k=>st.get(k)??null,setItem:(k,v)=>{if(k===legacyKey&&v.length>rosterLimit){const e=Error("Full");e.name="QuotaExceededError";throw e}st.set(k,v)},removeItem:k=>st.delete(k)}});
 vm.runInContext(src,ctx);
 const run=c=>vm.runInContext(c,ctx);
 const files=fs.readdirSync('samples').map(name=>({name,size:3000,text:async()=>fs.readFileSync('samples/'+name,'utf8')}));
@@ -284,6 +284,55 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   node('remember').handlers.change();
   assert.equal(st.has(legacyKey),false);
   assert.match(node('roster-save-status').textContent,/saving is off/i);
+  // Verified TrackMan corrections must not silently leave a false High or replace the roster.
+  const correctionHeader=effortHeader;
+  const originalLast=trackPen('2027-01-22',Array(6).fill(88),Array(6).fill(90));
+  const updatedCSV=[correctionHeader,...latestClean].join('\n');
+  const originalCSV=[correctionHeader,...priorOne,...priorTwo,...originalLast].join('\n');
+  const twoVersions=[...latestClean,latestClean[0].replace(',91,',',92,')];
+  const setCorrection=async text=>node('correction-file').handlers.change({target:{files:[{name:'verified.csv',size:text.length,text:async()=>text}]}});
+  run('realRows=parseFile('+JSON.stringify(originalCSV)+',"original.csv").rows;showSample=false;');
+  node('remember').checked=true;
+  run("savedContacts=new Map([[athleteKey(realRows[0]),{name:realRows[0].athlete,email:'pitcher@example.test'}]]);persist();render('four-seam')");
+  const beforeCorrection=st.get(legacyKey);
+  assert.match(node('inbox-cards').children[0].children[2].textContent,/High/);
+  // Normal import keeps originals, with a review note.
+  file.files=[{name:'verified.csv',size:updatedCSV.length,text:async()=>updatedCSV}];
+  await file.handlers.change({target:file});
+  assert.match(node('issueList').children[0].textContent,/Original kept/);
+  assert.equal(st.get(legacyKey),beforeCorrection);
+  for(const [invalid,error] of [
+    [[correctionHeader,...twoVersions].join('\n'),/repeats/],
+    [updatedCSV.replaceAll(',00101,',',00999,'),/did not match/],
+    [updatedCSV.replaceAll(',pen,',',,'),/explicit session/],
+    [updatedCSV.replaceAll(',TEST,',',,'),/PitcherTeam/],
+  ]){
+    await setCorrection(invalid);
+    assert.equal(node('correction-preview').hidden,true);
+    assert.match(node('correction-status').textContent,error);
+    assert.equal(st.get(legacyKey),beforeCorrection);
+  }
+  const metricOnly=updatedCSV.replaceAll(',pen,90,',',pen,,');
+  await setCorrection(metricOnly);
+  assert.equal(node('correction-preview').hidden,false);
+  assert.equal(node('correction-rows').children.length,6);
+  assert.equal(node('correction-rows').children[0].children[3].textContent,'88.0 mph → 91.0 mph');
+  assert.equal(st.get(legacyKey),beforeCorrection);
+  confirmed=false;node('correction-apply').handlers.click();confirmed=true;
+  assert.equal(st.get(legacyKey),beforeCorrection);
+  rosterLimit=1;node('correction-apply').handlers.click();rosterLimit=Infinity;
+  assert.equal(st.get(legacyKey),beforeCorrection);
+  assert.match(node('correction-status').textContent,/could not be saved/);
+  node('correction-apply').handlers.click();
+  const corrected=JSON.parse(st.get(legacyKey)), original=JSON.parse(beforeCorrection);
+  assert.equal(corrected.rows.length,22);
+  assert.deepEqual(corrected.contacts,original.contacts);
+  assert.deepEqual(corrected.rows.slice(0,16),original.rows.slice(0,16));
+  assert.ok(corrected.rows.slice(16).every(p=>p.velo===91&&p.effort===90));
+  assert.match(node('inbox-cards').children[0].children[2].textContent,/No drop flagged/);
+  await setCorrection(metricOnly);
+  assert.match(node('correction-status').textContent,/already current/);
+  console.log('Passed correction review: TrackMan false flag cleared, original pitches and contacts preserved, unsafe matches held.');
   console.log('Passed roster durability tests: quota failure keeps old snapshot, warning survives view changes, retry saves, and turning off Remember clears storage.');
   console.log('Passed staff review tests: ranked pitchers, inline plan previews, and draft isolation.');
   console.log('Passed TrackMan and native import tests covering batch and combined demo import, original trends, effort parsing, invalid input, read-only effort, legacy storage migration, all severity levels, minimum sample, matching and duplicate dates.');

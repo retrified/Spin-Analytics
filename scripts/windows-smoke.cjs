@@ -103,11 +103,15 @@ async function runApp(exe, profile, verify) {
   }
 }
 
-async function upload(client, file, rows) {
+async function uploadInput(client, file, selector) {
   const {root} = await client.send('DOM.getDocument');
-  const {nodeId} = await client.send('DOM.querySelector',{nodeId:root.nodeId,selector:'#files'});
+  const {nodeId} = await client.send('DOM.querySelector',{nodeId:root.nodeId,selector});
   assert.ok(nodeId);
   await client.send('DOM.setFileInputFiles',{nodeId,files:[file]});
+}
+
+async function upload(client,file,rows){
+  await uploadInput(client,file,'#files');
   await until('saved ' + rows + ' pitches', () => client.js(n =>
     document.querySelector('#roster-save-status').textContent.includes('Saved in this app: ' + n + ' usable pitches'), rows));
 }
@@ -130,8 +134,10 @@ async function main() {
   const first = path.join(temp,'first.csv');
   const next = path.join(temp,'next.csv');
   const mixed = path.join(temp,'mixed.csv');
+  const corrected = path.join(temp,'corrected.csv');
   fixture(first,[['2027-01-04',91],['2027-01-11',91]]);
   fixture(next,[['2027-01-18',88]]);
+  fixture(corrected,[['2027-01-18',91]]);
   fixture(mixed,[['2027-01-25',91]]);
   fs.appendFileSync(mixed,'\nSynthetic Pitcher,2027-01-25,6,80,2250,Four-seam,pen,,synthetic-1');
 
@@ -181,6 +187,27 @@ async function main() {
       await upload(app,next,15);
       await until('duplicate pitches skipped', () => app.js(() =>
         document.querySelector('#import').textContent.includes('5 identical duplicates skipped')));
+      await app.js(()=>{document.querySelector('#correction-panel').open=true});
+      await uploadInput(app,corrected,'#correction-file');
+      await until('correction shows old and new measurements',()=>app.js(()=>
+        !document.querySelector('#correction-preview').hidden &&
+        document.querySelector('#correction-rows').textContent.includes('88.0 mph → 91.0 mph')));
+      await app.js(()=>document.querySelector('#correction-cancel').click());
+      await navigate(app,'#nav-overview','overview');
+      assert.match(await app.js(()=>document.querySelector('#inbox-cards').textContent),/High flag/);
+      await navigate(app,'#nav-data','data');
+      await uploadInput(app,corrected,'#correction-file');
+      await until('correction preview ready',()=>app.js(()=>!document.querySelector('#correction-preview').hidden));
+      // Browser confirmation behavior is covered in unit tests; accept the synthetic fixture here.
+      await app.js(()=>{
+        window.confirm=()=>true;
+        document.querySelector('#correction-apply').click();
+      });
+      await until('correction saved without adding rows',()=>app.js(()=>
+        document.querySelector('#correction-status').textContent.includes('Corrected 5 pitches. Saved on this device.') &&
+        document.querySelector('#roster-save-status').textContent.includes('15 usable pitches')));
+      await navigate(app,'#nav-overview','overview');
+      assert.match(await app.js(()=>document.querySelector('#inbox-cards').textContent),/No drop flagged/);
     });
     const backup = require('../desktop/backup.cjs');
     const {makeStore} = require('../desktop/store.cjs');
@@ -194,7 +221,7 @@ async function main() {
         document.querySelector('#plan-library').textContent.includes('Synthetic review plan') &&
         !document.querySelector('#desktop-backup').hidden));
       await navigate(app,'#nav-data','data');
-      await upload(app,next,15);
+      await upload(app,corrected,15);
       await until('restored session still deduplicates',()=>app.js(()=>
         document.querySelector('#import').textContent.includes('5 identical duplicates skipped')));
       await navigate(app,'#nav-data','data');

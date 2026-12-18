@@ -24,7 +24,7 @@ function csv(raw){
   if(row.length||field||state===2)end();return out;
 }
 const dateOK=s=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
-function parseFile(raw,name,trackmanSpeed='mph'){
+function parseFile(raw,name,trackmanSpeed='mph',forCorrection=false){
   const parsed=csv(raw.replace(/^\uFEFF/,''));
   while(parsed.length && !parsed[0].some(x=>x.trim()))parsed.shift();
   if(!parsed.length)throw Error('Empty file.');
@@ -38,7 +38,7 @@ function parseFile(raw,name,trackmanSpeed='mph'){
   const fallbackDate=trackman&&col('localdatetime','utcdate')>=0;
   const f=name.match(/^(.+?)__(\d{4}-\d{2}-\d{2})\.csv$/i);
   if((idx.athlete<0||(idx.date<0&&!fallbackDate))&&!f)throw Error('Include athlete and date columns, or use Athlete Name__YYYY-MM-DD.csv.');
-  const rows=[],flags=[];
+  const rows=[],flags=[],identifiedSessions=new Set();
   const dec=s=>/^\d+(?:\.\d+)?$/.test(s)?Number(s):NaN;
   const clean=s=>/^(?:undefined|nan|null|n\/a|not available|-)$/i.test(s)?'':s;
   const scale=trackmanSpeed==='kmh'?1/1.609344:trackmanSpeed==='ms'?3600/1609.344:1;
@@ -66,13 +66,15 @@ function parseFile(raw,name,trackmanSpeed='mph'){
     const effortOK=effort===null||(Number.isInteger(effort)&&effort>=1&&effort<=100);
     if(!effortOK)flags.push(label+': effort must be a whole number from 1 to 100; pitch kept without this effort.');
     const type=trackman?typeName(first('pitch_type','taggedpitchtype','tagged_pitch_type','autopitchtype','auto_pitch_type')):get('type');
-    const session=trackman?first('session','session_id','sessionid','gameuid','gameid','localdatetime'):get('session');
+    const explicitSession=trackman?first('session','session_id','sessionid','gameuid','gameid'):get('session');
+    const session=explicitSession||(trackman?first('localdatetime'):'');
     const nativeID=first('athlete_id');
     const source=trackman?{kind:'trackman',id:first('pitcherid','pitcher_id'),team:first('pitcherteam','pitcher_team')}:
       nativeID?{kind:'roster',id:nativeID,team:''}:null;
     rows.push({athlete,date,pitch,velo,spin,type,session,effort:effortOK?effort:null,...(source?{source}:{})});
+    if(forCorrection&&explicitSession)identifiedSessions.add(rows.at(-1));
   });
-  return {rows,flags,trackman};
+  return {rows,flags,trackman,identifiedSessions};
 }
 // A TrackMan identifier is source evidence, not a cross-team or cross-provider identity.
 const athleteKey=r=>r.source?.kind==='trackman'?
@@ -104,9 +106,34 @@ function merge(existing,incoming){
       const values=[...new Set([...(old.effortValues??[old.effort]),...(r.effortValues??[r.effort])].filter(v=>v!=null))];
       if(values.length&&JSON.stringify(values)!==JSON.stringify(old.effortValues??[old.effort]))map.set(k,{...old,effortValues:values});
     }
-    else flags.push(r.athlete+' '+r.date+', pitch '+r.pitch+': conflicting duplicate. Kept the first; add distinct session IDs if these are separate bullpens.');
+    else flags.push(r.athlete+' '+r.date+', pitch '+r.pitch+': conflicting duplicate. Original kept. Use a corrected CSV for the same pitches, or distinct session IDs for separate bullpens.');
   }
   return {rows:[...map.values()],count,duplicates,flags};
+}
+// An explicit correction is a field patch, never a roster rebuild. Match only stable IDs.
+const MAX_CORRECTIONS=250;
+function reviewCorrections(existing,parsed){
+  if(parsed.flags.length)throw Error('Fix the file’s import notes before using it for corrections.');
+  if(!parsed.rows.length)throw Error('No usable pitches in this correction file.');
+  const originals=new Map(existing.map(r=>[pitchKey(r),r])),people=rosterIdentity(existing);
+  const changes=new Map(),seen=new Set();
+  for(const next of parsed.rows){
+    const k=pitchKey(next), prior=originals.get(k);
+    if(seen.has(k))throw Error('The correction file repeats at least one pitch. Include each pitch only once.');
+    seen.add(k);
+    if(!parsed.identifiedSessions.has(next)||!next.source?.id||
+       (next.source.kind==='trackman'&&!next.source.team))
+      throw Error('Every correction row needs a stable player ID and an explicit session or game ID. TrackMan also needs PitcherTeam.');
+    if(!prior||prior.session!==next.session||!people.has(athleteKey(prior))||
+       people.get(athleteKey(prior)).collision||norm(prior.athlete)!==norm(next.athlete))
+      throw Error('At least one pitch did not match an unambiguous saved row. Check player, date, session and pitch number; import new rows normally first.');
+    const replacement={...prior,velo:next.velo,spin:next.spin??prior.spin,type:next.type||prior.type};
+    if(replacement.velo!==prior.velo||replacement.spin!==prior.spin||norm(replacement.type)!==norm(prior.type)){
+      changes.set(k,{prior,replacement});
+      if(changes.size>MAX_CORRECTIONS)throw Error('Review up to '+MAX_CORRECTIONS+' changed pitches at a time. Split the file and try again.');
+    }
+  }
+  return changes;
 }
 const typeMatch=(r,type)=>!type||(type===UNTAGGED?!norm(r.type):norm(r.type)===type);
 function stats(rows,type=''){
@@ -327,7 +354,7 @@ $('files').addEventListener('change',async e=>{
   const files=[...e.target.files];if(!files.length||pending)return;
   const priorType=$('type').value,quick=uploadedFromTop;
   uploadedFromTop=false;$('staff-import-status').hidden=true;
-  clearDraft();pitchPickerReady=!!priorType;pending=true;$('files').disabled=true;showSample=false;notes=[];render();
+  clearDraft();resetCorrections();pitchPickerReady=!!priorType;pending=true;$('files').disabled=true;showSample=false;notes=[];render();
   let count=0,dupes=0,trackmanFiles=0;const speed=$('trackman-speed').value||'mph';
   for(const f of files){
     try{if(f.size>10*1024*1024)throw Error('Over 10 MB. Split this file before importing.');
@@ -346,6 +373,64 @@ $('files').addEventListener('change',async e=>{
       $('staff-import-status').hidden=false;location.hash='overview';
     }
   }
+});
+let correctionReview=null,correctionRevision=0;
+function resetCorrections(message=''){
+  correctionRevision++;
+  correctionReview=null;
+  $('correction-status').textContent=message;
+  $('correction-preview').hidden=true;
+  $('correction-rows').replaceChildren();
+}
+$('correction-file').addEventListener('change',async e=>{
+  const f=e.target.files[0];
+  e.target.value='';
+  resetCorrections(f?'Checking matches…':'');
+  if(!f)return;
+  const version=correctionRevision, roster=realRows;
+  try{
+    if(pending||showSample)throw Error('Return to the real roster and finish the current import first.');
+    if(f.size>10*1024*1024)throw Error('Over 10 MB. Split the correction file first.');
+    const speed=$('trackman-speed').value||'mph';
+    const parsed=parseFile(await f.text(),f.name,speed,true);
+    if(version!==correctionRevision)return;
+    const changes=reviewCorrections(roster,parsed);
+    if(realRows!==roster||showSample)throw Error('Roster changed while checking the file. Choose it again.');
+    if(!changes.size){resetCorrections('All matching pitch measurements are already current.');return}
+    correctionReview={roster,changes};
+    $('correction-status').textContent=changes.size+' matched pitch'+(changes.size===1?' differs':'es differ')+
+      '. No changes applied.'+(parsed.trackman?' TrackMan speed interpreted as '+({kmh:'km/h',ms:'m/s'}[speed]??'mph')+'.':'');
+    $('correction-rows').replaceChildren(...Array.from(changes.values(),({prior,replacement})=>{
+      const row=create('tr'),shift=(a,b,fmt)=>a===b?'—':fmt(a)+' → '+fmt(b);
+      tableRow(row,[prior.athlete,prior.date+' / '+prior.session,prior.pitch,
+        shift(prior.velo,replacement.velo,mph),shift(prior.spin,replacement.spin,rpm),
+        shift(prior.type,replacement.type,v=>v||'Untagged')]);return row;
+    }));
+    $('correction-preview').hidden=false;
+  }catch(err){if(version===correctionRevision)resetCorrections(err.message)}
+});
+$('correction-cancel').addEventListener('click',()=>{
+  resetCorrections('No changes applied.');
+  $('correction-file').focus();
+});
+$('correction-apply').addEventListener('click',()=>{
+  const review=correctionReview;
+  if(!review)return;
+  if(pending||showSample||realRows!==review.roster||!snapshotCurrent()){
+    resetCorrections('Roster changed. Reopen the app or reload this tab and choose the corrected CSV again.');return;
+  }
+  const n=review.changes.size;
+  if(!confirm('Apply the displayed corrections to '+n+' matched pitch'+(n===1?'':'es')+'? Effort, contacts and other pitches stay unchanged.'))return;
+  realRows=realRows.map(r=>review.changes.get(pitchKey(r))?.replacement??r);
+  if($('remember').checked&&!persist()){
+    realRows=review.roster;
+    $('correction-status').textContent='The correction could not be saved. The previous pitches were kept.';
+    render();return;
+  }
+  clearDraft();
+  message='Corrected '+n+' pitch'+(n===1?'':'es')+($('remember').checked?'. Saved on this device.':'. Roster saving is off; changes are only in this session.');
+  resetCorrections(message);render();
+  $('correction-file').focus();
 });
 $('retry-roster-save').addEventListener('click',()=>{
   if(pending||$('retry-roster-save').hidden)return;
@@ -368,7 +453,7 @@ $('clear').addEventListener('click',()=>{
   if(pending||!confirm('Clear the real roster and its saved emails? Original CSVs are unchanged.'))return;
   const before=realRows,wasLegacy=legacyRoster;
   realRows=[];legacyRoster=false;message='Clearing the real roster.';
-  if(persist(new Map())){clearDraft();$('staff-import-status').hidden=true;notes=[];message='Roster and saved emails cleared.'}
+  if(persist(new Map())){clearDraft();resetCorrections();$('staff-import-status').hidden=true;notes=[];message='Roster and saved emails cleared.'}
   else{realRows=before;legacyRoster=wasLegacy;message='Roster was not cleared.'}
   render();
 });

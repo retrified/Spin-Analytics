@@ -42,8 +42,20 @@ effort on every imported pitch; partial or conflicting effort leaves the bullpen
 ungraded and out of future flag baselines. Keep warm-ups separate from working
 pitches (for example, use a separate warm-up session ID or import a working-only
 copy you’ve verified). Staffline never guesses which pitches are warm-ups or
-fills in missing effort. To correct previously imported
-records, clear the roster and re-import your corrected source files.
+fills in missing effort. To correct measurements on already imported pitches, use
+**Settings → Use a corrected CSV**:
+
+1. Set the correct TrackMan speed units before choosing the file.
+2. Match each pitch by stable player ID, date, explicit session or game ID,
+   and pitch number. TrackMan needs both `PitcherId` and `PitcherTeam`;
+   Staffline CSVs need `athlete_id`. Unmatched or repeated rows stop the preview.
+3. Review old and new velocity, spin, and pitch tags. Apply the changes only
+   after you verify the source. Up to 250 changed pitches can be reviewed per file.
+
+This tool updates measurements only. Blank spin or pitch tags do not erase
+existing values. Effort, roster emails, identities and unrelated history
+are preserved. New or renumbered pitches are not corrections. Import new
+pitches normally.
 
 A severity flag compares the same pitcher and pitch type against the median
 of up to three prior dates within 10 effort percentage points. The current

@@ -65,7 +65,16 @@
 <div class="import-picker"><label for="files"><strong>Session CSVs</strong><small>TrackMan or Staffline format</small></label><input id="files" type="file" multiple accept=".csv,text/csv"></div>
 <details class="secondary"><summary>Import options</summary><div class="bar"><label for="trackman-speed">TrackMan speed units</label><select id="trackman-speed"><option value="mph">mph</option><option value="kmh">km/h</option><option value="ms">m/s</option></select><a href="templates/bullpen.csv" download>CSV template</a></div><p class="muted">Choose the units before selecting the file. Staffline CSVs always use mph.</p></details>
 <p id="import" role="status" class="muted">No files imported.</p><div class="bar"><p id="roster-save-status" role="status" class="muted"></p><button id="retry-roster-save" type="button" hidden>Retry roster save</button></div><p id="identity-notice" class="muted" hidden></p><details id="issues"><summary id="issueCount">Import notes</summary><ul id="issueList"></ul></details>
-<a href="#overview" id="review-import" hidden>Review staff →</a></section>
+<details id="correction-panel" class="secondary"><summary>Use a corrected CSV</summary>
+<p class="muted">Review corrected velocity, spin, or pitch tags for pitches already in your roster. Import new pitches normally. Changes here don’t alter effort or saved player emails.</p>
+<label for="correction-file">Corrected pitch CSV</label>
+<input id="correction-file" type="file" accept=".csv,text/csv">
+<p id="correction-status" role="status" class="muted"></p>
+<div id="correction-preview" hidden><div class="scroll" tabindex="0" aria-label="Old and corrected pitch measurements"><table>
+<thead><tr><th>Pitcher</th><th>Date / session</th><th>Pitch</th><th>Velocity</th><th>Spin</th><th>Pitch type</th></tr></thead><tbody id="correction-rows"></tbody>
+</table></div>
+<div class="bar"><button type="button" id="correction-apply" class="primary">Apply corrections</button><button type="button" id="correction-cancel">Keep originals</button></div></div>
+</details><a href="#overview" id="review-import" hidden>Review staff →</a></section>
 <section id="data-storage"><h3>Local storage</h3>
 <div class="bar"><label><input id="remember" type="checkbox"> <span id="remember-label">Save roster in this browser</span></label></div>
 <p id="desktop-local-help" class="muted" hidden>Saved sessions stay in the app; future imports add to them.</p>
