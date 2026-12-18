@@ -1,5 +1,5 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const src=fs.readFileSync('Pitcher_Tracker.html','utf8').match(/<script>([\s\S]+)<\/script>/)[1];
+const src=fs.readFileSync('tracker.js','utf8');
 const st=new Map(),nodes=new Map();
 let rosterLimit=Infinity;
 const legacyKey=src.match(/KEY='([^']+)'/)[1];
@@ -220,8 +220,9 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
 
   const cards=node('inbox-cards');
   node('sample').handlers.click();
-  expectMessage();
-  function expectMessage(){assert.match(node('inbox-status').textContent,/Choose a named pitch type/)}
+  assert.equal(node('inbox-type').value,'four-seam','sample opens with a named pitch selected');
+  node('inbox-type').value='';node('inbox-type').handlers.change();
+  assert.match(node('inbox-status').textContent,/Choose a named pitch type/);
   node('inbox-type').value='four-seam';node('inbox-type').handlers.change();
   assert.equal(node('type').value,'four-seam');
   assert.equal(node('inbox-mode').textContent,'Synthetic sample');

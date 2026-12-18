@@ -38,7 +38,7 @@ async function connect(port) {
       {signal: AbortSignal.timeout(2000)});
     const pages = await response.json();
     return pages.find(page => page.type === 'page' &&
-      page.url.endsWith('/Pitcher_Tracker.html'))?.webSocketDebuggerUrl;
+      page.url.split('#')[0].endsWith('/Pitcher_Tracker.html'))?.webSocketDebuggerUrl;
   });
   const ws = new WebSocket(url);
   let id = 0;
@@ -112,6 +112,15 @@ async function upload(client, file, rows) {
     document.querySelector('#roster-save-status').textContent.includes('Saved in this app: ' + n + ' usable pitches'), rows));
 }
 
+async function navigate(app,id,view) {
+  await app.js(link=>document.getElementById(link).click(),id);
+  await until('workspace view '+view,()=>app.js(name=>{
+    const visible=[...document.querySelectorAll('.view:not([hidden])')];
+    return visible.length===1&&visible[0].id===name&&
+      document.getElementById('nav-'+name).getAttribute('aria-current')==='page';
+  },view));
+}
+
 async function main() {
   const exe = path.resolve(process.argv[2]);
   assert.ok(fs.existsSync(exe), 'Installed Staffline.exe not found');
@@ -123,20 +132,27 @@ async function main() {
   fixture(next,[['2027-01-18',88]]);
   try {
     await runApp(exe, profile, async app => {
+      await until('default overview and loaded stylesheet',()=>app.js(()=>
+        !document.querySelector('#overview').hidden && document.querySelector('#data').hidden &&
+        getComputedStyle(document.querySelector('.app-shell')).display==='grid'));
+      await navigate(app,'nav-plans','plans');
       await app.js(() => {
-        document.querySelector('#remember').click();
         document.querySelector('#plan-tier').value = 'High';
         document.querySelector('#plan-name').value = 'Synthetic review plan';
         document.querySelector('#plan-body').value = 'Review the next session together.';
         document.querySelector('#plan-form').requestSubmit();
       });
+      await navigate(app,'nav-data','data');
+      await app.js(()=>document.querySelector('#remember').click());
       await upload(app,first,10);
     });
     await runApp(exe, profile, async app => {
       await until('saved plan and prior sessions restored', () => app.js(() =>
         document.querySelector('#import').textContent.includes('Saved roster loaded. 10 usable pitches') &&
         document.querySelector('#plan-library').textContent.includes('Synthetic review plan')));
+      await navigate(app,'nav-data','data');
       await upload(app,next,15);
+      await navigate(app,'nav-overview','overview');
       await app.js(() => {
         const select = document.querySelector('#inbox-type');
         select.value = 'four-seam';
@@ -151,6 +167,9 @@ async function main() {
         const select = document.querySelector('#inbox-cards select');
         select.value = [...select.options].find(o => o.textContent === 'Synthetic review plan').value;
         select.dispatchEvent(new Event('change',{bubbles:true}));
+      });
+      await navigate(app,'inbox-drafts','send');
+      await app.js(() => {
         const email = document.querySelector('#email-drafts input[type=email]');
         email.value = 'pitcher@example.test';
         email.dispatchEvent(new Event('input',{bubbles:true}));
@@ -161,6 +180,7 @@ async function main() {
         return drafts.querySelector('textarea')?.value.includes('Review the next session together.') &&
           !!drafts.querySelector('a[href^="mailto:pitcher@example.test?subject="]:not([hidden])');
       }));
+      await navigate(app,'nav-data','data');
       await upload(app,next,15);
       await until('duplicate pitches skipped', () => app.js(() =>
         document.querySelector('#import').textContent.includes('5 identical duplicates skipped')));

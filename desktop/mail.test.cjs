@@ -44,7 +44,7 @@ test('test never sends to a different address; private sample text matches the r
   assert.equal((await m.send({kind:'test',to:'coach@gmail.com',name:'Test'})).ok,true);
   assert.equal(state.sent[0].subject,sampleSubject);
   assert.equal(state.sent[0].text,sampleBody('Test'));
-  assert.ok(fs.readFileSync('Pitcher_Tracker.html','utf8').includes(sampleBody('Test').split('Hi Test,')[1].replace(/\n/g,'\\n')));
+  assert.ok(fs.readFileSync('tracker.js','utf8').includes(sampleBody('Test').split('Hi Test,')[1].replace(/\n/g,'\\n')));
 });
 test('unknown send result is held; rejected Gmail auth allows corrected credentials',async()=>{
   const {state,server,set}=fixture(),m=server();set(m);

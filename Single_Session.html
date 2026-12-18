@@ -1,25 +1,15 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Spin Analytics · Bullpen Recap</title>
-<style>
-:root{color-scheme:dark;--bg:#101c22;--panel:#17282e;--line:#355158;--ink:#edf7f2;--muted:#b7d0ca;--accent:#bcf48d;--warn:#ffcf86}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
-main{width:min(1040px,calc(100% - 36px));margin:auto;padding:36px 0}header{margin-bottom:22px}h1{font-size:clamp(38px,7vw,72px);line-height:1;letter-spacing:-.055em;margin:4px 0 12px}h2{margin:0 0 8px;font-size:22px}
-p{margin:0 0 12px}.tag{color:var(--accent);text-transform:uppercase;letter-spacing:.15em;font-size:13px;font-weight:750}.muted,small{color:var(--muted)}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}.wide{grid-column:1/-1}
-textarea{resize:vertical;width:100%;min-height:160px;font:16px/1.55 ui-monospace,monospace;background:#101c22;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px}
-button{font:inherit;font-weight:750;padding:9px 13px;border-radius:8px;border:1px solid var(--line);background:#243940;color:var(--ink);cursor:pointer;margin:9px 4px 0 0}button.primary{background:var(--accent);color:#13270e;border-color:transparent}:focus-visible{outline:3px solid #fff;outline-offset:3px}
-.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}.cards div{border:1px solid var(--line);border-radius:9px;padding:10px}.cards strong{display:block;font-size:clamp(18px,3vw,29px);color:var(--accent);white-space:nowrap}.warn{color:var(--warn)}ul{margin:2px 0 0;padding-left:22px}label{display:block;margin-bottom:6px}code{font-family:ui-monospace,monospace}
-@media(max-width:680px){main{padding-top:22px}.grid{grid-template-columns:1fr}.panel{padding:15px}.cards div{padding:7px}}
-</style></head><body><main>
-<header><div class="tag">Spin Analytics / synthetic demo</div><h1>Bullpen recap</h1><p class="muted">Catch incomplete pitch rows before turning numbers into a coach-readable report.</p></header>
+<title>Staffline | Bullpen Recap</title>
+<link rel="stylesheet" href="staffline.css"></head><body><main class="recap">
+<header class="recap-header"><a href="Pitcher_Tracker.html#data">← Back to Staffline</a><h1>Bullpen recap</h1><p class="muted">Check one bullpen’s numbers without adding it to your roster.</p></header>
 <div class="grid">
-<section class="panel"><h2>01 · Pitch data</h2><label class="muted" for="csv">Edit this sample CSV. Keep the header and use one pitch per row.</label>
-<textarea id="csv" spellcheck="false"></textarea><div><button class="primary" id="run">Analyze session</button><button id="reset">Load sample</button></div></section>
-<section class="panel" aria-live="polite"><h2>02 · Session report</h2><p id="counts" class="muted">Ready to analyze.</p>
+<section class="panel"><h2>Pitch data</h2><label class="muted" for="csv">Edit this sample CSV. Keep the header and use one pitch per row.</label>
+<textarea id="csv" spellcheck="false"></textarea><div class="bar"><button class="primary" id="run">Analyze session</button><button id="reset">Load sample</button></div></section>
+<section class="panel" aria-live="polite"><h2>Session report</h2><p id="counts" class="muted">Ready to analyze.</p>
 <div class="cards"><div><small>Avg velocity</small><strong id="velo">—</strong></div><div><small>Avg spin</small><strong id="spin">—</strong></div><div><small>First → last</small><strong id="delta">—</strong></div></div>
 <p id="recap">Click Analyze session to generate a recap.</p><small>Averages use complete rows only. First-to-last compares file order, not a fitted trend.</small></section>
-<section class="panel wide"><h2>03 · Data checks</h2><ul id="flags"><li>Analysis hasn’t run yet.</li></ul></section>
+<section class="panel wide"><h2>Data checks</h2><ul id="flags"><li>Analysis hasn’t run yet.</li></ul></section>
 </div></main>
 <script>
 const SAMPLE = 'pitch,velocity,spin\n1,89,2200\n2,91,2400\n3,92,\n4,90,2300\n5,90,2300';
