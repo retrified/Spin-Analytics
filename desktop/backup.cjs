@@ -1,5 +1,6 @@
 const fs=require('node:fs');
 const {coachKeys,max}=require('./store.cjs');
+const Planning=require('../planning.js');
 const limit=max+128*1024;
 const format='staffline-coach-backup';
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -38,30 +39,34 @@ function roster(v) {
   if(v===null)return null;
   if(!record(v)||v.rosterSchema!==3||typeof v.legacyRoster!=='boolean'||!Array.isArray(v.rows))
     throw Error('Backup has an unsupported roster. Re-save older rosters in Staffline before backing them up.');
-  return {rosterSchema:3,legacyRoster:v.legacyRoster,rows:v.rows.map(row),contacts:[]};
+  const rows=v.rows.map(row);
+  const assignments=Planning.readAssignments(v.assignments,rows);
+  return {rosterSchema:3,legacyRoster:v.legacyRoster,rows,contacts:[],
+    ...(assignments.length?{assignments}:{})};
 }
 function plans(v){
   if(!Array.isArray(v)||v.length>12)throw Error('Backup has an invalid plan library.');
   const seen=new Map();
   return v.map(p=>{
-    if(!record(p)||!['No flag','Mild','Notable','High'].includes(p.tier)||
+    if(!record(p)||!Planning.tiers.includes(p.tier)||
+      (p.trend!==undefined&&!Planning.trends.includes(p.trend))||
       !str(p.name,80)||!p.name.trim()||!str(p.body,8000)||!p.body.trim()||p.body.includes('\0'))
       throw Error('Backup has an invalid practice plan.');
     const names=seen.get(p.tier)??new Set(), key=p.name.trim().replace(/\s+/g,' ').toLowerCase();
     if(names.size>=3||names.has(key))throw Error('Backup has duplicate or excess practice plans.');
     names.add(key);seen.set(p.tier,names);
-    return pick(p,['tier','name','body']);
+    return pick(p,p.trend?['tier','name','body','trend']:['tier','name','body']);
   });
 }
 function parse(text) {
   if(typeof text!=='string'||Buffer.byteLength(text)>limit)throw Error('Backup exceeds the size limit.');
   let v;
   try{v=JSON.parse(text)}catch{throw Error('This is not a readable Staffline backup file.')}
-  if(!record(v)||v.format!==format||v.version!==1)throw Error('This is not a supported Staffline backup.');
-  return {format,version:1,roster:roster(v.roster),plans:plans(v.plans)};
+  if(!record(v)||v.format!==format||![1,2].includes(v.version))throw Error('This is not a supported Staffline backup.');
+  return {format,version:v.version,roster:roster(v.roster),plans:plans(v.plans)};
 }
 function snapshot(store){
-  return {format,version:1,roster:roster(JSON.parse(store('get',coachKeys[0])??'null')),
+  return {format,version:2,roster:roster(JSON.parse(store('get',coachKeys[0])??'null')),
     plans:plans(JSON.parse(store('get',coachKeys[1])??'[]'))};
 }
 function save(file,data){
