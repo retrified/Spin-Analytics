@@ -156,6 +156,8 @@ async function checkSampleViews(app) {
   await until('sample comparison and assignment controls',()=>app.js(()=>
     document.querySelector('#heading-pitchers').textContent==='Jordan Lee' &&
     document.querySelector('#coach-read')?.value==='Falling'));
+  assert.deepEqual(await app.js(()=>Array.from(document.querySelectorAll('#chart text'),t=>t.textContent).slice(3)),
+    ['Jan 5','Jan 12','Jan 19','Jan 26']);
   await capture('pitcher-small',375,1640);
   await capture('pitcher',1200,900);
   await app.js(()=>document.querySelector('#assign-plan').click());

@@ -300,7 +300,7 @@ function plot(allDays,metric){
   let prior=-Infinity;
   for(const d of days){
     if(d!==days.at(-1)&&(x(d)-prior<gap||x(days.at(-1))-x(d)<gap))continue;
-    const label=sameYear?shortDate(d):d.date.slice(0,7);
+    const label=sameYear?shortDate(d.date):d.date;
     node('text',{x:x(d),y:155,'text-anchor':'middle',fill:'var(--muted)','font-size':13},label);
     prior=x(d);
   }

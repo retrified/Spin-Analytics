@@ -4,6 +4,8 @@ A local-first workspace for pitching coaches. Compare bullpen output at similar
 effort, record your read of the trend and assign an individual practice plan.
 The roster separates pitchers who need a plan from those who need a data check.
 
+![Staff roster with a plan assigned to Jordan Lee and two pitchers awaiting decisions](docs/staffline-overview.webp)
+
 ## Try it
 
 Download the repository as a ZIP, extract it, and open
@@ -11,12 +13,14 @@ Download the repository as a ZIP, extract it, and open
 open **Jordan Lee**. His comparable four-seam averages fell from 92 to 91
 to 89 mph. Choose a plan, change the instructions, then click **Assign plan**.
 Use **Next unassigned** to contrast Alex Rivera’s rising trend. Sample
-assignments stay separate from your roster. No account is needed. For Windows preview builds, use the artifact from a
+assignments stay separate from your roster. No account is needed.
+
+For Windows preview builds, use the installer artifact from a
 successful [Windows build](https://github.com/retrified/Spin-Analytics/actions/workflows/windows-preview.yml).
 
 | Screen | What to do there |
 | --- | --- |
-| **Staff** | Filter by assignment status, review a pitcher’s comparable outings, customize a plan and optionally review the email. |
+| **Staff** | Filter by measured trend and assignment status, review a pitcher’s comparable outings, customize a plan and optionally review the email. |
 | **Practice plans** | Save up to three templates per velocity flag and tag them by trend. |
 | **Settings** | Manage import options, saved roster emails, Gmail setup, and Windows backups. |
 

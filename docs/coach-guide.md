@@ -115,8 +115,8 @@ thresholds are coaching conventions. A mixed trend can carry a High flag.
 
 ### From the roster to a player's plan
 
-1. On a trusted device, enable roster saving under **Settings → Local storage**
-   if you want to keep assignments after closing Staffline. Without it, pitches,
+1. On a trusted device, turn on roster saving in the plan editor or under
+   **Settings → Local storage** to keep assignments after closing Staffline. Without it, pitches,
    assignments and notes last only for this session.
 2. Select a named pitch type. Choose **Needs plan** to work through eligible
    outings or **Needs review** to investigate missing data, ambiguous players
@@ -146,11 +146,11 @@ source comparison and a single qualifying follow-up session on that date.
 It does not establish that the player completed the plan or that it caused
 the change.
 
-Changes
-to the session averages, pitch counts, efforts or comparison dates can make
+Changes to session averages, pitch counts, efforts or comparison dates can make
 a plan outdated. Review the prior text in history, then replace or remove it.
 The old plan cannot be emailed from that view. Switching pitchers, importing
-or changing pitch type clears unassigned edits and email consent.
+or changing pitch type clears email consent. Staffline asks before discarding
+unsaved edits to player instructions.
 
 ### Reusable templates
 

@@ -147,6 +147,11 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   assert.equal(node('player-plan-choice').children.length,0);
   run("selectPitcher('jordan lee')");
   assert.match(node('player-review-status').textContent,/High/);
+  const axisLabels=()=>node('chart').children.map(el=>el.textContent).filter(Boolean).slice(3);
+  assert.deepEqual(axisLabels(),['Jan 5','Jan 12','Jan 19','Jan 26']);
+  run("plot([{date:'2026-12-31',velo:91},{date:'2027-01-03',velo:92}],'velo')");
+  assert.deepEqual(axisLabels(),['2026-12-31','2027-01-03']);
+  run("plot(chartDays,$('metric').value)");
   const dropdown=ui('player-plan');
   assert.equal(dropdown.children[0].children.length,3);
   assert.equal(dropdown.children[0].label,'Matching plans');
