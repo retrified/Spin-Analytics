@@ -7,7 +7,7 @@ const SAMPLE=[
 ['Jordan Lee','2027-01-05',[[91,2340],[92,2350],[93,2360]]],['Jordan Lee','2027-01-12',[[90,2310],[91,2340],[92,2360]]],['Jordan Lee','2027-01-19',[[89.5,2300],[90.5,2330],[91.5,2360]]],
 ['Casey Brooks','2027-01-19',[[87,2150],[88,2190],[89,2220]]]
 ];
-function norm(x){return x.trim().replace(/\s+/g,' ').toLowerCase()}
+const {norm, athleteKey, tiers:PLAN_TIERS}=Planning;
 function csv(raw){
   const out=[]; let row=[],field='',state=0;
   const end=()=>{row.push(field);out.push(row);row=[];field='';state=0};
@@ -77,9 +77,6 @@ function parseFile(raw,name,trackmanSpeed='mph',forCorrection=false){
   return {rows,flags,trackman,identifiedSessions};
 }
 // A TrackMan identifier is source evidence, not a cross-team or cross-provider identity.
-const athleteKey=r=>r.source?.kind==='trackman'?
-  'TrackMan:'+JSON.stringify([norm(r.source.team),r.source.id?'id':'name',r.source.id||norm(r.athlete)]):
-  r.source?.kind==='roster'?'Roster:'+JSON.stringify(r.source.id):norm(r.athlete);
 function rosterIdentity(rows){
   const people=new Map(),aliases=new Map();
   for(const r of rows){
@@ -186,20 +183,21 @@ function penStats(rows,type){
       if(s.partial){no('Effort missing on some pitches');continue}
       if(s.effort==null){no('Effort not logged');continue}
       if(s.n<5){no('Fewer than 5 usable pitches');continue}
-      const matching=new Map();
-      for(const earlier of sessions.slice(0,i).reverse()){
-        if(earlier.date>=s.date||matching.has(earlier.date)||earlier.n<5||earlier.effort==null||Math.abs(earlier.effort-s.effort)>10)continue;
-        matching.set(earlier.date,earlier);
-        if(matching.size===3)break;
+      // Never let the alphabetical order of session IDs decide the baseline.
+      const matching=[];
+      for(let j=i-1;j>=0 && matching.length<3;){
+        const date=sessions[j].date, candidates=[];
+        while(j>=0 && sessions[j].date===date){
+          const earlier=sessions[j--];
+          if(earlier.n>=5 && earlier.effort!=null && Math.abs(earlier.effort-s.effort)<=10)candidates.push(earlier);
+        }
+        if(date<s.date && candidates.length===1)matching.unshift(candidates[0]);
       }
-      const values=[...matching.values()].map(x=>x.velo).sort((a,b)=>a-b);
-      if(values.length<2){no('Need 2 similar-effort dates');continue}
-      const m=Math.floor(values.length/2);
-      s.baseline=values.length%2?values[m]:(values[m-1]+values[m])/2;
-      s.baselineCount=values.length;
-      s.delta=s.velo-s.baseline;
-      const drop=-s.delta,t=1e-9;
-      [s.flag,s.level]=drop>=2-t?['High','high']:drop>=1-t?['Notable','notable']:drop>=.5-t?['Mild','warn']:['No flag','up'];
+      if(matching.length<2){no('Need 2 similar-effort dates');continue}
+      s.points=[...matching,s].map(Planning.point);
+      const {baseline,delta,tier,trend}=Planning.grade(s.points);
+      Object.assign(s,{baseline,delta,flag:tier,trend,baselineCount:matching.length,
+        level:{High:'high',Notable:'notable',Mild:'warn','No flag':'up'}[tier]});
     }
   }
   return byAthlete;
@@ -213,6 +211,7 @@ if(desktop){
   $('desktop-local-help').hidden=false;
 }
 let realRows=[],showSample=false,notes=[],message='No files imported.',pending=false,legacyRoster=false;
+let assignments=[],sampleAssignments=[];
 let savedSnapshot=null,savedRows=null,savedContacts=new Map(),saveFailure=null;
 try{
   const saved=storage.getItem(KEY);
@@ -220,6 +219,7 @@ try{
     const v=JSON.parse(saved);
     const rows=Array.isArray(v)?v:v.rows;
     if(!Array.isArray(rows))throw Error('Invalid saved roster.');
+    assignments=Planning.readAssignments(v.assignments,rows);
     savedSnapshot=saved;realRows=rows;savedRows=rows;$('remember').checked=true;
     legacyRoster=realRows.length>0&&(v.rosterSchema!==ROSTER_SCHEMA||v.legacyRoster===true);
     savedContacts=readContacts(v.contacts);
@@ -229,11 +229,11 @@ try{
 function snapshotCurrent(){
   try{return storage.getItem(KEY)===savedSnapshot}catch{return false}
 }
-function persist(contacts=savedContacts){
+function persist(contacts=savedContacts,records=assignments){
   try{
     if(storage.getItem(KEY)!==savedSnapshot){saveFailure='changed';renderSaveState();return false}
     if($('remember').checked){
-      const next=JSON.stringify({rosterSchema:ROSTER_SCHEMA,legacyRoster,rows:realRows,contacts:[...contacts]});
+      const next=JSON.stringify({rosterSchema:ROSTER_SCHEMA,legacyRoster,rows:realRows,contacts:[...contacts],assignments:records});
       storage.setItem(KEY,next);savedSnapshot=next;savedRows=realRows;savedContacts=contacts;
     }else{storage.removeItem(KEY);savedSnapshot=null;savedRows=null;savedContacts=new Map()}
     saveFailure=null;renderSaveState();return true;
@@ -259,6 +259,11 @@ function renderSaveState(){
     detail='Roster saving is off. Imported pitches stay in this tab until you close or reload it.';
   }
   $('roster-save-status').textContent=detail;
+  const badge=$('storage-state');
+  badge.textContent=showSample?'Sample only':saveFailure?'Save issue':keep?'Saved locally':realRows.length?'Session only':'Local workspace';
+  badge.className=saveFailure?'warn':'';
+  $('save-warning').hidden=showSample||!saveFailure;
+  $('save-warning').textContent=saveFailure?detail:'';
   $('roster-save-status').className=saveFailure?'warn':'muted';
   $('retry-roster-save').hidden=!(keep&&dirty&&['quota','unavailable'].includes(saveFailure));
   $('retry-roster-save').disabled=pending;
@@ -268,9 +273,12 @@ function opts(id,items){const select=$(id),was=select.value;select.replaceChildr
 const mph=v=>v==null?'—':v.toFixed(1)+' mph', rpm=v=>v==null?'—':Math.round(v).toLocaleString('en-US')+' rpm';
 const signed=(v,fmt)=>v==null?'—':(v>0?'+':'')+fmt(v);
 function tableRow(row,cells){for(const x of cells)row.append(Array.isArray(x)?create('td',x[0],x[1]):create('td',String(x)))}
+let chartDays=[];
 function plot(allDays,metric){
   const days=allDays.filter(d=>Number.isFinite(d[metric]));
-  const svg=$('chart');svg.replaceChildren();svg.hidden=!days.length;if(!days.length)return;
+  const svg=$('chart');svg.replaceChildren();$('chart-empty').hidden=!!days.length;
+  if(!days.length){svg.setAttribute('hidden','');return}
+  svg.removeAttribute('hidden');
   svg.setAttribute('aria-label',(metric==='velo'?'Average velocity':'Average spin')+' by date; values are also in the table.');
   const stamp=d=>Date.parse(d.date), base=stamp(days[0]), span=stamp(days.at(-1))-base, vals=days.map(d=>d[metric]), lo=Math.min(...vals),hi=Math.max(...vals);
   const pad=metric==='velo'?Math.max(1,(hi-lo)*.22):Math.max(50,(hi-lo)*.22), bottom=lo-pad,top=hi+pad;
@@ -300,9 +308,9 @@ function render(preferredType){
   if(typeof preferredType==='string'&&typeItems.some(([key])=>key===preferredType))$('type').value=preferredType;
   else if(!pitchPickerReady&&types.size){$('type').value=types.has('four-seam')?'four-seam':typeItems[1][0];pitchPickerReady=true;}
   $('type').disabled=typeItems.length<2||pending;
+  $('staff-controls').hidden=!rows.length;
   const type=$('type').value, pens=penStats(rows,type);
   const identities=rosterIdentity(rows),roster=stats(rows,type);
-  const label=p=>identities.get(p.key)?.label??p.name;
   const uncertain=[...identities.values()].filter(p=>p.collision||(p.source&&!p.source.id)).length;
   const identityNotes=[];
   if(uncertain)identityNotes.push(uncertain+' roster entries need identity review. Check the original player IDs and team codes before sharing a plan.');
@@ -311,8 +319,9 @@ function render(preferredType){
   $('identity-notice').textContent=identityNotes.join(' ');
   const scope=JSON.stringify([showSample,type]);
   if(scope!==reviewScope){reviewScope=scope;clearDraft()}
-  review=planReview(rows,pens,type);
-  if(!review.some(player=>player.key===activePitcher))activePitcher=review[0]?.key??null;
+  review=planReview(rows,pens,type,identities);
+  attachAssignments(rows,pens,type);
+  if(!review.some(player=>player.key===activePitcher)){activePitcher=review[0]?.key??null;clearDraft()}
   const player=review.find(p=>p.key===activePitcher);
   const scoped=roster.find(p=>p.key===activePitcher);
   const history=scoped??(player?stats(rows).find(p=>p.key===activePitcher):null);
@@ -324,7 +333,7 @@ function render(preferredType){
   $('raw-table').hidden=!$('flag-table').hidden;
   $('latest-review').hidden=!player;
   $('history').replaceChildren(...days.map((d,i)=>{const tr=create('tr');tableRow(tr,[d.date,d.n,mph(d.velo),mph(d.max),rpm(d.spin),signed(i?d.velo-days[i-1].velo:null,mph)]);return tr}));
-  plot(days,$('metric').value);
+  chartDays=days;plot(days,$('metric').value);
   $('pens').replaceChildren(...(pens.get(activePitcher)??[]).slice().reverse().map(s=>{
     const tr=create('tr');
     const effort=s.conflict?['Conflicting values','warn']:s.partial?['Partly logged','warn']:s.effort==null?['Not logged','muted']:s.effort+'%';
@@ -333,7 +342,7 @@ function render(preferredType){
   }));
   renderContacts(identities);
   renderPlanLibrary();
-  renderPlayer(player,pens.get(activePitcher)?.at(-1));
+  renderPlayer(player,player?.pen);
   renderStaff(pens,type);
   $('review-import').hidden=!realRows.length||pending;
   $('quick-import').disabled=pending;
@@ -354,7 +363,7 @@ $('files').addEventListener('change',async e=>{
   const files=[...e.target.files];if(!files.length||pending)return;
   const priorType=$('type').value,quick=uploadedFromTop;
   uploadedFromTop=false;$('staff-import-status').hidden=true;
-  clearDraft();resetCorrections();pitchPickerReady=!!priorType;pending=true;$('files').disabled=true;showSample=false;notes=[];render();
+  sampleAssignments=[];resetStaffFilter();clearDraft();resetCorrections();pitchPickerReady=!!priorType;pending=true;$('files').disabled=true;showSample=false;notes=[];render();
   let count=0,dupes=0,trackmanFiles=0;const speed=$('trackman-speed').value||'mph';
   for(const f of files){
     try{if(f.size>10*1024*1024)throw Error('Over 10 MB. Split this file before importing.');
@@ -436,12 +445,12 @@ $('retry-roster-save').addEventListener('click',()=>{
   if(pending||$('retry-roster-save').hidden)return;
   persist();render();
 });
-$('sample').addEventListener('click',()=>{showSample=true;activePitcher=null;$('staff-import-status').hidden=true;render('four-seam');if(globalThis.location)document.getElementById('heading-overview').focus()});
-$('real').addEventListener('click',()=>{showSample=false;activePitcher=null;pitchPickerReady=false;render();if(globalThis.location)location.hash='overview'});
-$('type').addEventListener('change',()=>{pitchPickerReady=true;render()});$('metric').addEventListener('change',render);
+$('sample').addEventListener('click',()=>{sampleAssignments=[];resetStaffFilter();showSample=true;activePitcher=null;$('staff-import-status').hidden=true;render('four-seam');if(globalThis.location)document.getElementById('heading-overview').focus()});
+$('real').addEventListener('click',()=>{sampleAssignments=[];resetStaffFilter();showSample=false;activePitcher=null;pitchPickerReady=false;render();if(globalThis.location)location.hash='overview'});
+$('type').addEventListener('change',()=>{pitchPickerReady=true;render()});$('metric').addEventListener('change',()=>plot(chartDays,$('metric').value));
 $('remember').addEventListener('change',()=>{
   const enabled=$('remember').checked;
-  if(!enabled&&savedContacts.size&&!confirm('Turn off local roster saving and remove all saved roster emails?')){
+  if(!enabled&&(savedContacts.size||assignments.length)&&!confirm('Remove saved roster data from this device? Saved emails will be deleted. Pitches, assignments and coach notes will last only until you close this window.')){
     $('remember').checked=true;return;
   }
   message=enabled?'Saving the real roster in '+storagePlace+'.':'Turning off roster saving.';
@@ -450,16 +459,15 @@ $('remember').addEventListener('change',()=>{
   render();
 });
 $('clear').addEventListener('click',()=>{
-  if(pending||!confirm('Clear the real roster and its saved emails? Original CSVs are unchanged.'))return;
+  if(pending||!confirm('Clear the real roster, assigned plans, coach notes and saved emails? Original CSVs are unchanged.'))return;
   const before=realRows,wasLegacy=legacyRoster;
   realRows=[];legacyRoster=false;message='Clearing the real roster.';
-  if(persist(new Map())){clearDraft();resetCorrections();$('staff-import-status').hidden=true;notes=[];message='Roster and saved emails cleared.'}
+  if(persist(new Map(),[])){assignments=[];clearDraft();resetCorrections();$('staff-import-status').hidden=true;notes=[];message='Roster, assignments and saved emails cleared.'}
   else{realRows=before;legacyRoster=wasLegacy;message='Roster was not cleared.'}
   render();
 });
 
 const PLAN_KEY='spin-analytics-coach-plans-v1';
-const PLAN_TIERS=['No flag','Mild','Notable','High'];
 if(desktop?.backup){
   $('desktop-backup').hidden=false;
   const buttons=[$('backup-export'),$('backup-restore')], state=$('backup-status');
@@ -496,16 +504,16 @@ if(desktop?.backup){
 }
 
 let plans=[],editingPlan=null,planSequence=0,planSaveFailed=false;
-let activePitcher=null,activePlan=null,review=[],reviewScope='',planUploadVersion=0,pitchPickerReady=false;
-function clearDraft(){activePlan=null;emailEntries.clear()}
+let activePitcher=null,editor=null,review=[],reviewScope='',planUploadVersion=0,pitchPickerReady=false;
+function clearDraft(){editor=null;emailEntries.clear();$('share-plan').open=false}
 function selectPitcher(key){
   if(key!==activePitcher){activePitcher=key;clearDraft();$('session-details').open=false}
   render();
 }
 function cleanPlan(p){
-  if(!p||!PLAN_TIERS.includes(p.tier)||typeof p.name!=='string'||typeof p.body!=='string')return null;
+  if(!p||!PLAN_TIERS.includes(p.tier)||(p.trend!==undefined&&p.trend!==''&&!Planning.trends.includes(p.trend))||typeof p.name!=='string'||typeof p.body!=='string')return null;
   const name=p.name.trim(),body=p.body.replace(/\r\n?/g,'\n').trim();
-  return name&&name.length<=80&&body&&body.length<=8000&&!body.includes('\0')?{tier:p.tier,name,body}:null;
+  return name&&name.length<=80&&body&&body.length<=8000&&!body.includes('\0')?{tier:p.tier,name,body,...(p.trend?{trend:p.trend}:{})}:null;
 }
 function nextPlanId(){return String(++planSequence)}
 function loadPlans(){
@@ -526,11 +534,10 @@ function savePlans(message){
 }
 function resetPlanForm(){
   planUploadVersion++;
-  editingPlan=null;$('plan-name').value='';$('plan-body').value='';$('plan-upload').value='';
+  editingPlan=null;$('plan-trend').value='';$('plan-name').value='';$('plan-body').value='';$('plan-upload').value='';
   $('plan-save').textContent='Save plan';$('plan-cancel').hidden=true;
 }
-function planReview(rows,pens,type){
-  const identities=rosterIdentity(rows);
+function planReview(rows,pens,type,identities=rosterIdentity(rows)){
   // Do not use an old flag when the selected pitch is absent from newer data.
   const latest=new Map();
   for(const r of rows){
@@ -553,60 +560,312 @@ function planReview(rows,pens,type){
 function renderPlanLibrary(){
   $('plan-library').replaceChildren(...PLAN_TIERS.map(tier=>{
     const group=create('div','','plan-group'),list=plans.filter(p=>p.tier===tier);
-    group.append(create('p',tier+' ('+list.length+'/3)', 'muted'));
+    group.append(create('p',tier+' · '+list.length+'/3', 'muted'));
     for(const p of list){
       const row=create('div','','bar plan-entry'),edit=create('button','Edit'),remove=create('button','Remove');
       edit.type=remove.type='button';
       edit.setAttribute('aria-label','Edit '+p.name);remove.setAttribute('aria-label','Remove '+p.name);
       edit.addEventListener('click',()=>{
-        resetPlanForm();editingPlan=p.id;$('plan-tier').value=p.tier;$('plan-name').value=p.name;$('plan-body').value=p.body;
+        resetPlanForm();editingPlan=p.id;$('plan-tier').value=p.tier;$('plan-trend').value=p.trend||'';$('plan-name').value=p.name;$('plan-body').value=p.body;
         $('plan-save').textContent='Update plan';$('plan-cancel').hidden=false;$('plan-name').focus();
       });
       remove.addEventListener('click',()=>{
         if(!confirm('Remove “'+p.name+'” from the practice plan library?'))return;
         plans=plans.filter(x=>x.id!==p.id);
+        if(editor?.source===p.id&&!editor.dirty)clearDraft();
         if(editingPlan===p.id)resetPlanForm();
         savePlans('Plan removed.');render();
       });
-      row.append(create('strong',p.name),edit,remove);group.append(row);
+      row.append(create('strong',p.name),edit,remove);
+      if(p.trend)row.append(create('small',p.trend));
+      group.append(row);
     }
     return group;
   }));
 }
+// Keep a single assignment per pitcher and outing, even across pitch filters.
+// Check the evidence under the original pitch before showing it as current.
+function attachAssignments(rows,pens,type){
+  const people=new Map(review.map(p=>[p.key,p]));
+  const otherPitches=new Map();
+  for(const p of review){
+    p.history=[];
+    const last=pens.get(p.key)?.at(-1);
+    p.pen=last?.date===p.date && p.sessions.size===1 ? last : null;
+  }
+  for(const a of showSample?sampleAssignments:assignments){
+    const p=people.get(a.key);
+    if(!p||p.identity.collision||p.name!==a.player)continue;
+    if(a.date!==p.date){p.history.push(a);continue}
+    p.record=a;
+    if(norm(a.pitch)!==type)otherPitches.set(p.key,[]);
+  }
+  // Each pitcher can have just one current record, so regroup only once.
+  if(otherPitches.size){
+    for(const row of rows)otherPitches.get(athleteKey(row))?.push(row);
+  }
+  for(const p of review){
+    if(p.record){
+      const original=otherPitches.get(p.key);
+      const pen=original?penStats(original,norm(p.record.pitch)).get(p.key)?.at(-1):p.pen;
+      if(Planning.isCurrent(p.record,p,pen))p.assigned=p.record;
+      else p.history.push(p.record);
+    }
+    p.history.sort((a,b)=>b.date.localeCompare(a.date));
+    p.status=p.assigned?'assigned':p.reason||p.record?'review':'open';
+  }
+}
+function action(text,fn,cls=''){
+  const button=create('button',text,cls);
+  button.type='button';
+  button.addEventListener('click',fn);
+  return button;
+}
+function option(value,text){
+  const o=create('option',text);
+  o.value=value;
+  return o;
+}
+function field(label,input,id){
+  const holder=create('label',label);
+  input.id=id;
+  holder.htmlFor=id;
+  holder.append(input);
+  return holder;
+}
+function pitchName(type){
+  return type==='four-seam'?'Four-seam':type.charAt(0).toUpperCase()+type.slice(1);
+}
+const shortDate=date=>new Date(date).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+function renderComparison(player,pen){
+  const holder=$('comparison');
+  holder.replaceChildren();
+  $('trend-help').hidden=!player?.tier;
+  if(!player?.tier){
+    if(pen)holder.append(create('p',mph(pen.velo)+' · '+pen.n+' pitches'+(pen.effort?' · '+pen.effort+'% effort':'')));
+    return;
+  }
+  const top=create('div','','trend-heading');
+  top.append(create('strong',pen.trend+' velocity'),create('small','Last 3 comparable outings'));
+  const row=create('div','','points');
+  for(const p of pen.points.slice(-3)){
+    const cell=create('div');
+    cell.append(create('small',shortDate(p.date)),create('strong',mph(p.velo)),create('small',p.effort+'% effort'));
+    cell.setAttribute('title',p.date+' · '+p.n+' pitches'+(p.session?' · '+p.session:''));
+    row.append(cell);
+  }
+  holder.append(top,row);
+  if(pen.points.length===4){
+    const first=pen.points[0];
+    holder.append(create('small','Baseline also includes '+shortDate(first.date)+' at '+mph(first.velo)+' ('+first.effort+'% effort).'));
+  }
+}
+function commitAssignments(next){
+  if(pending)return false;
+  if(showSample){sampleAssignments=next;return true}
+  if($('remember').checked&&!persist(savedContacts,next))return false;
+  assignments=next;
+  return true;
+}
+function assignmentMessage(message,failed=false){
+  const el=$('assignment-feedback');
+  el.className=failed?'warn':'muted';
+  el.textContent=message;
+}
+function updateAssignment(player,record){
+  if(pending||!review.includes(player)||player.key!==activePitcher)return;
+  const current=showSample?sampleAssignments:assignments;
+  const old=player.record;
+  if(!record&&!old)return;
+  if(old&&!confirm((record?'Replace':'Remove')+' “'+old.name+'” for '+player.name+'? This also replaces or removes the private note. Emails already sent won’t change.'))return;
+  const next=current.filter(a=>a!==old);
+  if(record)next.push(record);
+  if(!commitAssignments(next)){
+    assignmentMessage('Couldn’t save the change. Your previous assignment was kept. Check storage in Settings.',true);
+    return;
+  }
+  clearDraft();
+  render();
+  $('assignment-title').focus();
+  assignmentMessage(record?'Plan assigned. No email sent.':'Assignment removed.');
+}
+function startEditor(player,existing){
+  const read=existing?.read??player.pen.trend;
+  const choice=Planning.options(plans,player.tier,read)[0];
+  editor={read,source:existing?'custom':choice.id,name:existing?.name??choice.name,body:existing?.body??choice.body,
+    note:existing?.note??'',practice:existing?.practice??'',dirty:false,custom:!!existing};
+}
+function renderEditor(player){
+  if(!editor)startEditor(player);
+  const draft=editor;
+  const form=create('form','','assignment-form');
+  const read=create('select'),pick=create('select'),name=create('input'),body=create('textarea'),
+    date=create('input'),note=create('textarea');
+  for(const trend of Planning.trends)read.append(option(trend,trend+(trend===player.pen.trend?' · measured':'')));
+  read.value=draft.read;
+  const choices=Planning.options(plans,player.tier,draft.read);
+  let group;
+  for(const choice of choices){
+    if(!group||group.label!==choice.group){
+      group=create('optgroup');group.label=choice.group;pick.append(group);
+    }
+    const tag=choice.tier?' · '+choice.tier+(choice.trend?' / '+choice.trend:''):'';
+    group.append(option(choice.id,choice.name+tag));
+  }
+  pick.append(option('custom','Custom plan'));
+  pick.value=choices.some(p=>p.id===draft.source)?draft.source:'custom';
+  name.value=draft.name;name.required=true;name.maxLength=80;
+  body.value=draft.body;body.required=true;body.maxLength=8000;body.rows=5;
+  body.placeholder='Describe the work, volume, effort and coaching cues.';
+  date.type='date';date.min=player.date;date.value=draft.practice;
+  note.value=draft.note;note.rows=2;note.maxLength=600;
+  note.placeholder='Context for staff only. Excluded from email.';
+  const pair=create('div','','field-pair');
+  pair.append(field('Coach’s read',read,'coach-read'),field('Practice date (optional)',date,'practice-date'));
+  const title=field('Plan name',name,'assignment-name');
+  title.hidden=pick.value!=='custom';
+  const noteDetails=create('details','','note-details');
+  noteDetails.open=!!draft.note;
+  noteDetails.append(create('summary','Private coach note'),field('Staff only',note,'private-note'));
+  const buttons=create('div','','bar');
+  const save=create('button',player.record?'Replace plan':'Assign plan','primary');
+  save.id='assign-plan';save.type='submit';save.disabled=pending;
+  buttons.append(save);
+  if(player.assigned)buttons.append(action('Cancel',()=>{clearDraft();renderPlayer(player,player.pen)},'quiet'));
+  const explain=create('small',showSample?'Sample only. Exiting clears these assignments.':
+    $('remember').checked?'Saved with this roster. Email is a separate step.':'Session only. Turn on roster saving in Settings to keep assignments.');
+  if(!showSample&&!$('remember').checked){
+    const link=create('a','Save roster settings');link.setAttribute('href','#data-storage');explain.append(create('br'),link);
+  }
+  form.append(pair,field('Practice plan',pick,'player-plan'),title,field('Player instructions',body,'assignment-body'),noteDetails,buttons,explain);
+  if(player.record&&!player.assigned)form.append(create('p','Replacing “'+player.record.name+'” for the '+player.date+' outing.','muted'));
+  for(const [control,key] of [[date,'practice'],[note,'note'],[body,'body'],[name,'name']]){
+    control.addEventListener('input',()=>{
+      draft[key]=control.value;draft.dirty=true;
+      if(control===body||control===name)draft.custom=true;
+    });
+  }
+  function choose(choice){
+    draft.source=choice?.id??'custom';
+    draft.name=choice?.name??'';
+    draft.body=choice?.body??'';
+    draft.custom=false;
+  }
+  read.addEventListener('change',()=>{
+    draft.read=read.value;draft.dirty=true;
+    // A coach's edits take precedence over the suggested match.
+    if(!draft.custom)choose(Planning.options(plans,player.tier,draft.read)[0]);
+    renderEditor(player);$('coach-read').focus();
+  });
+  pick.addEventListener('change',()=>{
+    if(draft.custom&&!confirm('Replace the current player instructions with the new selection?')){
+      pick.value=draft.source;return;
+    }
+    choose(choices.find(p=>p.id===pick.value));draft.dirty=true;
+    renderEditor(player);
+    $(draft.source==='custom'?'assignment-name':'player-plan').focus();
+  });
+  form.addEventListener('submit',e=>{
+    e.preventDefault();
+    if(pending||draft!==editor||!player.tier||!review.includes(player))return;
+    let record;
+    try{
+      record=Planning.validate({
+        key:player.key,player:player.name,date:player.date,pitch:pitchName($('type').value),
+        points:player.pen.points,read:read.value,practice:date.value,
+        name:name.value.trim(),body:body.value.trim(),note:note.value.trim(),savedAt:Date.now()
+      });
+    }catch{
+      assignmentMessage('Check the plan name, instructions and practice date before assigning.',true);return;
+    }
+    updateAssignment(player,record);
+  });
+  $('player-plan-choice').replaceChildren(form);
+}
+function planContent(a){
+  const box=create('div','','plan-copy');
+  const {tier,trend}=Planning.grade(a.points);
+  const meta=[a.pitch,tier==='No flag'?tier:tier+' flag','Coach’s read: '+a.read];
+  if(a.read!==trend)meta.push('Measured: '+trend);
+  box.append(create('strong',a.name),create('small',meta.join(' · ')));
+  if(a.practice)box.append(create('p','Practice on '+a.practice,'practice-on'));
+  box.append(create('p',a.body,'instructions'));
+  if(a.note){
+    const note=create('details','','private-copy');
+    note.append(create('summary','Private coach note'),create('p',a.note,'instructions'));
+    box.append(note);
+  }
+  box.append(create('small','Assigned '+new Date(a.savedAt).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'})));
+  return box;
+}
+function renderPlanHistory(player){
+  const records=player?.history??[];
+  $('assignment-history').hidden=!records.length;
+  $('past-plans').replaceChildren(...records.map(a=>{
+    const entry=create('details','','history-item');
+    const updated=a.date===player.date;
+    entry.append(create('summary',a.date+' · '+a.name+(updated?' · Review required':'')),planContent(a));
+    if(updated)entry.append(action('Remove outdated plan',()=>updateAssignment(player,null),'quiet'));
+    return entry;
+  }));
+}
 function draftPreview(){
   const player=review.find(p=>p.key===activePitcher);
-  const plan=player?.tier?plans.find(p=>p.id===activePlan&&p.tier===player.tier):null;
-  if(!plan)clearDraft();
+  const plan=!pending&&!editor&&player?.assigned&&norm(player.assigned.pitch)===$('type').value?player.assigned:null;
+  $('share-plan').hidden=!plan;
+  if(!plan)$('share-plan').open=false;
   renderEmailDraft(player,plan);
 }
 function renderPlayer(player,pen){
-  const status=$('player-review-status'),reason=$('player-review-reason'),choice=$('player-plan-choice');
-  choice.replaceChildren();
+  const status=$('player-review-status'),reason=$('player-review-reason');
+  const choice=$('player-plan-choice'),saved=$('assigned-plan'),context=$('assignment-context');
+  const title=$('assignment-title'),state=$('assignment-state');
+  choice.replaceChildren();saved.replaceChildren();context.replaceChildren();
+  assignmentMessage('');
+  $('assignment-panel').hidden=!player||pending;
   status.textContent=player?[player.date,player.reason?'Needs review':player.tier==='No flag'?'No drop flagged':player.tier+' velocity flag'].join(' · '):'';
-  status.className=player?.reason?'warn':player?.tier==='No flag'?'muted':'down';
+  status.className=player?.reason?'warn':player?.tier==='No flag'?'muted':pen?.level;
   reason.textContent=player?.reason??(player&&pen?.baseline!=null?
     mph(pen.velo)+' at '+pen.effort+'% effort · '+(pen.delta<0?mph(-pen.delta)+' below ':pen.delta>0?mph(pen.delta)+' above ':'matches ')+mph(pen.baseline)+' baseline ('+pen.baselineCount+' dates).':'');
-  if(player?.tier){
-    const choices=plans.filter(p=>p.tier===player.tier);
-    if(choices.length){
-      const label=create('label','Practice plan '),select=create('select');
-      select.id='player-plan';
-      select.append(create('option','Choose a plan…'));select.children[0].value='';
-      for(const item of choices){const o=create('option',item.name);o.value=item.id;select.append(o)}
-      select.value=choices.some(p=>p.id===activePlan)?activePlan:'';
-      select.addEventListener('change',()=>{clearDraft();activePlan=select.value||null;draftPreview()});
-      label.htmlFor=select.id;label.append(select);choice.append(label);
+  renderComparison(player,pen);
+  renderPlanHistory(player);
+  title.textContent='Practice plan';state.textContent='';
+  if(player&&!pending){
+    const a=player.assigned;
+    if(a&&!editor){
+      state.textContent=showSample?'Assigned · sample':$('remember').checked?'Assigned':'Assigned · session only';
+      state.className='assigned-label';
+      saved.append(planContent(a));
+      const buttons=create('div','','bar');
+      if(norm(a.pitch)===$('type').value){
+        buttons.append(action('Edit plan',()=>{clearDraft();startEditor(player,a);renderPlayer(player,pen);$('assignment-body').focus()}));
+      }else{
+        buttons.append(action('View '+a.pitch+' plan',()=>{render(norm(a.pitch));$('assignment-title').focus()}));
+        if(player.tier)buttons.append(action('Replace using '+pitchName($('type').value),()=>{
+          startEditor(player);renderPlayer(player,pen);
+        }));
+      }
+      buttons.append(action('Remove',()=>updateAssignment(player,null),'quiet'));
+      saved.append(buttons);
     }else{
-      const add=create('a','Add a plan for '+player.tier.toLowerCase());
-      add.setAttribute('href','#plans');add.addEventListener('click',()=>{$('plan-tier').value=player.tier});
-      choice.append(add);
+      if(player.record&&!a)context.append(create('p','Outing or baseline changed. Review the previous plan in Plan history before replacing it.','warn'));
+      if(player.tier)renderEditor(player);
+      else context.append(create('p',holdHelp(player.reason),'muted'));
     }
   }
   draftPreview();
 }
+function holdHelp(reason){
+  if(reason==='Select a named pitch type')return 'Choose one named pitch type above to compare outings and assign a plan.';
+  if(reason==='Selected pitch absent on latest date')return 'Choose a pitch thrown on the latest date. An older outing can’t determine this plan.';
+  if(reason.includes('effort')&&!reason.includes('dates'))return 'Check the effort entries in the CSV. Every pitch in the outing needs the same effort before you can assign a plan.';
+  if(reason.includes('dates')||reason.includes('usable'))return 'Import at least five pitches of this type per outing and two prior dates within 10 effort points to unlock planning.';
+  if(reason.includes('Multiple'))return 'Review the sessions in the source data. A single outing on the latest date is required for assignment.';
+  return 'Verify player IDs and names in the source data before assigning or sharing a plan.';
+}
 $('plan-form').addEventListener('submit',e=>{
   e.preventDefault();
-  const clean=cleanPlan({tier:$('plan-tier').value,name:$('plan-name').value,body:$('plan-body').value});
+  const clean=cleanPlan({tier:$('plan-tier').value,trend:$('plan-trend').value,name:$('plan-name').value,body:$('plan-body').value});
   const say=m=>{$('plan-status').textContent=m};
   if(!clean)return say('Enter a valid name and plan text (up to 80 and 8,000 characters).');
   const others=plans.filter(p=>p.id!==editingPlan&&p.tier===clean.tier);
@@ -615,8 +874,9 @@ $('plan-form').addEventListener('submit',e=>{
   if(editingPlan){
     const id=editingPlan;
     plans=plans.map(p=>p.id===id?{...clean,id}:p);
-    if(activePlan===id)clearDraft();
+    if(editor?.source===id&&!editor.dirty)clearDraft();
   }else plans.push({...clean,id:nextPlanId()});
+  if(editor&&!editor.dirty)clearDraft();
   resetPlanForm();savePlans('Plan saved.');render();
 });
 $('plan-cancel').addEventListener('click',()=>{resetPlanForm();$('plan-status').textContent='Edit canceled.'});
@@ -721,7 +981,7 @@ $('contact-form').addEventListener('submit',e=>{
 
 
 function playerEmailBody(name,plan){
-  return 'Hi '+name.replace(/\s+/g,' ').trim()+',\n\nPractice plan: '+plan.name.replace(/\s+/g,' ')+'\n\n'+plan.body;
+  return 'Hi '+name.replace(/\s+/g,' ').trim()+',\n\nPractice plan: '+plan.name.replace(/\s+/g,' ')+(plan.practice?'\nPractice date: '+plan.practice:'')+'\n\n'+plan.body;
 }
 function emailDraftLink(address,body){
   const recipient=singleMailbox(address);
@@ -862,8 +1122,8 @@ function renderEmailDraft(player,plan){
       update();
     });
     link.addEventListener('click',e=>{
-      if(usesSaved&&matchedContact(player.identity)?.email!==address.value){
-        e.preventDefault();emailEntries.delete(player.key);draftPreview();return;
+      if(($('remember').checked&&!snapshotCurrent())||(usesSaved&&matchedContact(player.identity)?.email!==address.value)){
+        e.preventDefault();emailEntries.delete(player.key);draftPreview();assignmentMessage('Saved roster changed. Reload before sharing a plan.',true);return;
       }
       const current=approved.checked&&emailDraftLink(address.value,body);
       if(!current||link.getAttribute('href')!==current){e.preventDefault();return}
@@ -878,8 +1138,8 @@ function renderEmailDraft(player,plan){
       direct.type='button';
       direct.addEventListener('click',async ()=>{
         if(direct.disabled||sending)return;
-        if(usesSaved&&matchedContact(player.identity)?.email!==address.value){
-          emailEntries.delete(player.key);draftPreview();return;
+        if(($('remember').checked&&!snapshotCurrent())||(usesSaved&&matchedContact(player.identity)?.email!==address.value)){
+          emailEntries.delete(player.key);draftPreview();assignmentMessage('Saved roster changed. Reload before sharing a plan.',true);return;
         }
         const to=singleMailbox(address.value);
         if(!to||!approved.checked)return;
@@ -902,32 +1162,103 @@ function inboxEntries(people,pens,type){
     return {player,pen:pen?.date===player.date?pen:null,state,order:rank[player.tier]??(state==='ungraded'?3:4)};
   }).sort((a,b)=>a.order-b.order||b.player.date.localeCompare(a.player.date)||a.player.label.localeCompare(b.player.label));
 }
+const staffFilters={all:'All',open:'Needs plan',assigned:'Assigned',review:'Needs review'};
+let staffFilter='all',staffEntries=[],nextPitcher=null;
+function resetStaffFilter(){
+  staffFilter='all';
+  $('staff-search').value='';
+}
+for(const key of Object.keys(staffFilters)){
+  $('filter-'+key).addEventListener('click',()=>{staffFilter=key;filterStaff()});
+}
+$('staff-search').addEventListener('input',filterStaff);
+$('clear-filter').addEventListener('click',()=>{resetStaffFilter();filterStaff();$('filter-all').focus()});
+$('next-player').addEventListener('click',()=>{
+  if(!nextPitcher)return;
+  selectPitcher(nextPitcher);
+  $('heading-pitchers').focus();
+  globalThis.scrollTo?.(0,0);
+});
+function trendMini(points){
+  const graphic=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  graphic.setAttribute('viewBox','0 0 52 26');
+  graphic.setAttribute('aria-hidden','true');
+  const values=points.slice(-3).map(p=>p.velo);
+  const lo=Math.min(...values),hi=Math.max(...values);
+  const xy=values.map((v,i)=>[4+22*i,13-18*(v-(lo+hi)/2)/Math.max(1,hi-lo)]);
+  const path=document.createElementNS('http://www.w3.org/2000/svg','polyline');
+  path.setAttribute('points',xy.map(p=>p.join(',')).join(' '));
+  graphic.append(path);
+  for(const [x,y] of xy){
+    const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
+    dot.setAttribute('cx',x);dot.setAttribute('cy',y);dot.setAttribute('r',2.5);
+    graphic.append(dot);
+  }
+  return graphic;
+}
+function staffRow({player,state}){
+  const pen=player.pen;
+  const link=create('a','','staff-row staff-grid');
+  link.setAttribute('href','#pitcher-history');
+  const lead=create('div','','staff-player');
+  lead.append(create('strong',player.label),create('small',player.date));
+  const speed=create('div','','staff-speed');
+  speed.append(create('strong',pen?mph(pen.velo):'—'),create('small',pen?.effort?pen.effort+'% effort':pen?'No effort':''));
+  const flag=state==='ungraded'?'Ungraded':state==='routine'?'No drop flagged':player.tier+' flag';
+  const grade=create('div','','staff-flag');
+  grade.append(create('span',flag,state==='ungraded'?'muted':pen.level));
+  if(player.tier)grade.append(create('small',signed(pen.delta,mph)));
+  else grade.setAttribute('title',player.reason);
+  const trend=create('div','','staff-trend');
+  if(player.tier){
+    trend.append(trendMini(pen.points),create('span',pen.trend));
+    trend.setAttribute('title',pen.points.slice(-3).map(p=>mph(p.velo)).join(' → '));
+  }else trend.append(create('span','—','muted'));
+  const plan=create('div','','staff-plan '+player.status);
+  plan.append(create('strong',staffFilters[player.status]));
+  if(player.assigned){
+    plan.append(create('small',player.assigned.name));
+    plan.setAttribute('title',player.assigned.name+' · '+player.assigned.pitch+' · '+player.assigned.read);
+  }else if(player.record)plan.append(create('small','Data changed'));
+  else if(player.reason)plan.append(create('small',player.reason));
+  const arrow=create('span','›','staff-chevron');
+  arrow.setAttribute('aria-hidden','true');
+  link.append(lead,speed,grade,trend,plan,arrow);
+  link.addEventListener('click',e=>{
+    if(e?.metaKey||e?.ctrlKey||e?.shiftKey||e?.altKey)return;
+    selectPitcher(player.key);
+  });
+  return link;
+}
+function filterStaff(){
+  const query=norm($('staff-search').value);
+  const visible=staffEntries.filter(({player:p})=>
+    (staffFilter==='all'||p.status===staffFilter)&&norm(p.label).includes(query));
+  for(const [key,label] of Object.entries(staffFilters)){
+    const button=$('filter-'+key);
+    const count=key==='all'?staffEntries.length:staffEntries.filter(e=>e.player.status===key).length;
+    button.textContent=label+' '+count;
+    button.setAttribute('aria-pressed',String(staffFilter===key));
+  }
+  $('inbox-cards').replaceChildren(...visible.map(staffRow));
+  $('roster-head').hidden=!visible.length;
+  $('no-results').hidden=!staffEntries.length||!!visible.length;
+}
 function renderStaff(pens,type){
-  const entries=pending?[]:inboxEntries(review,pens,type);
+  const entries=staffEntries=pending?[]:inboxEntries(review,pens,type);
   $('inbox-welcome').hidden=review.length>0||pending;
   $('coach-inbox').hidden=pending;
+  $('staff-tools').hidden=$('roster-foot').hidden=!entries.length;
   $('inbox-status').textContent=pending?'Reading CSVs…':entries.length?
     entries.length+' pitcher'+(entries.length===1?'':'s')+
     (type&&type!==UNTAGGED?' · '+entries.filter(x=>x.state==='flagged').length+' flagged':' · choose a pitch type to see flags'):'';
-  $('inbox-cards').replaceChildren(...entries.map(({player,pen,state})=>{
-    const link=create('a','','staff-row');
-    link.setAttribute('href','#pitcher-history');
-    link.setAttribute('aria-label','Review '+player.label);
-    const lead=create('div','','staff-player');
-    lead.append(create('strong',player.label),create('small',player.date));
-    const flag=!type||type===UNTAGGED?'':state==='ungraded'?'Needs review':state==='routine'?'No drop flagged':player.tier+' flag';
-    link.append(lead,create('span',pen?mph(pen.velo):'','staff-speed'),
-      create('span',flag,'staff-flag '+(state==='ungraded'?'warn':state==='routine'?'muted':'down')),
-      create('span','›','staff-chevron'));
-    link.children[3].setAttribute('aria-hidden','true');
-    link.addEventListener('click',e=>{
-      if(e?.metaKey||e?.ctrlKey||e?.shiftKey||e?.altKey)return;
-      selectPitcher(player.key);
-    });
-    return link;
-  }));
+  const index=entries.findIndex(e=>e.player.key===activePitcher);
+  const next=[...entries.slice(index+1),...entries.slice(0,index)].find(e=>e.player.tier&&!e.player.assigned);
+  nextPitcher=next?.player.key??null;
+  $('next-player').hidden=!nextPitcher;
+  if(next)$('next-player').setAttribute('title',next.player.label);
+  filterStaff();
 }
-
 function initWorkspace(){
   const views=['overview','pitchers','plans','data'];
   const navViews=['overview','plans','data'];
@@ -940,7 +1271,7 @@ function initWorkspace(){
     const current=views.includes(hash)?hash:Object.hasOwn(routes,hash)?routes[hash]:'overview';
     for(const view of views)$(view).hidden=view!==current;
     const staff=current==='overview'||current==='pitchers';
-    $('staff-controls').hidden=!staff;
+    $('staff-controls').hidden=!staff||!review.length;
     for(const view of navViews){
       if(view===(staff?'overview':current))$('nav-'+view).setAttribute('aria-current','page');
       else $('nav-'+view).removeAttribute('aria-current');

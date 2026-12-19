@@ -47,7 +47,7 @@ test('Malformed backups and failed staged replaces leave both saved files unchan
     const store=makeStore(dir), rawRoster=JSON.stringify(fixture), rawPlans=JSON.stringify(plan);
     store('set',roster,rawRoster);store('set',plans,rawPlans);
     const snapshot=backup.snapshot(store);
-    for(const bad of ['{', JSON.stringify({...snapshot,version:2}),
+    for(const bad of ['{', JSON.stringify({...snapshot,version:3}),
       JSON.stringify({...snapshot,roster:{...snapshot.roster,rows:[{...fixture.rows[0],date:'2027-02-30'}]}}),
       JSON.stringify({...snapshot,plans:[plan[0],plan[0]]})]){
       assert.throws(()=>backup.restore(store,backup.parse(bad)));
@@ -61,4 +61,26 @@ test('Malformed backups and failed staged replaces leave both saved files unchan
     assert.equal(fs.existsSync(path.join(dir,'roster.json')),false);
     assert.equal(JSON.parse(store('get',plans))[0].name,plan[0].name);
   }finally{fs.rmSync(dir,{recursive:true,force:true})}
+});
+test('Version 2 keeps a checked assignment snapshot, drops contact fields and still reads version 1',()=>{
+  const Planning=require('../planning.js');
+  const rows=['2027-02-01','2027-02-08','2027-02-15'].flatMap((date,i)=>
+    Array.from({length:5},(_,j)=>({...fixture.rows[0],date,pitch:j+1,velo:91-i})));
+  const a={key:Planning.athleteKey(rows[0]),player:rows[0].athlete,pitch:'Four-seam',
+    date:'2027-02-15',practice:'2027-02-16',read:'Mixed',body:'Meet at the field.',name:'Field work',
+    note:'Discuss setting',savedAt:1,points:rows.filter(r=>r.pitch===1).map(r=>Planning.point({...r,n:5}))};
+  const rosterData={...fixture,rows,assignments:[{...a,email:'hidden@example.test',consent:true}]};
+  const templates=[{...plan[0],trend:'Mixed'}];
+  const data=backup.snapshot((op,key)=>JSON.stringify(key===roster?rosterData:templates));
+  assert.equal(data.version,2);
+  assert.doesNotMatch(JSON.stringify(data),/example\.test|consent/);
+  const copy=backup.parse(JSON.stringify(data));
+  assert.deepEqual(copy.roster.assignments,[a]);
+  assert.equal(copy.plans[0].trend,'Mixed');
+  assert.equal(backup.parse(JSON.stringify({...copy,version:1,roster:fixture,plans:plan})).version,1);
+  for(const assignments of [[a,a],[{...a,key:'someone else'}],[{...a,read:'unknown'}],[{...a,practice:'2027-02-14'}],
+      [{...a,points:[...a.points,a.points.at(-1)]}],[{...a,points:a.points.map(p=>({...p,n:4}))}]]){
+    assert.throws(()=>backup.parse(JSON.stringify({...data,roster:{...rosterData,assignments}})));
+  }
+  assert.throws(()=>backup.parse(JSON.stringify({...data,plans:[{...plan[0],trend:'unknown'}]})));
 });
