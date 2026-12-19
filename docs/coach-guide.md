@@ -120,7 +120,9 @@ thresholds are coaching conventions. A mixed trend can carry a High flag.
    assignments and notes last only for this session.
 2. Select a named pitch type. Choose **Needs plan** to work through eligible
    outings or **Needs review** to investigate missing data, ambiguous players
-   and changes to a previous comparison. Search by name or displayed ID.
+   and changes to a previous comparison. Search by name or displayed ID. Use
+   **All trends** to narrow the roster by measured direction. The counts and
+   **Next unassigned** follow your trend and search filters.
 3. Open a pitcher. Check the comparable dates, averages, efforts and baseline.
    **Coach’s read** starts at the measured trend. Change it to record your
    judgment without changing the CSV, the measured trend or the flag.

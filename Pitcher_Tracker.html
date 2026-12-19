@@ -36,9 +36,13 @@
 <button type="button" data-state="assigned" id="filter-assigned" aria-pressed="false">Assigned</button>
 <button type="button" data-state="review" id="filter-review" aria-pressed="false">Needs review</button>
 </div>
+<div class="staff-find">
+<select id="trend-filter" aria-label="Filter by measured trend">
+<option value="">All trends</option><option>Rising</option><option>Steady</option><option>Falling</option><option>Mixed</option><option>Ungraded</option></select>
 <input id="staff-search" type="search" aria-label="Search pitchers" placeholder="Search pitchers" autocomplete="off">
 </div>
-<div id="roster-head" class="staff-grid" aria-hidden="true" hidden><span>Pitcher</span><span>Latest avg</span><span>Velocity flag</span><span>Last 3 outings</span><span>Practice plan</span><span></span></div>
+</div>
+<div id="roster-head" class="staff-grid" aria-hidden="true" hidden><span>Pitcher</span><span>Latest avg</span><span>Velocity flag</span><span>Recent trend</span><span>Practice plan</span><span></span></div>
 <div id="inbox-cards" class="staff-list"></div>
 <p id="no-results" class="muted" hidden>No pitchers match. <button type="button" id="clear-filter" class="quiet">Show all pitchers</button></p>
 </section>
@@ -52,13 +56,13 @@
 <h3>Latest outing</h3><p id="player-review-status" role="status"></p><p id="player-review-reason" class="muted"></p>
 <div id="comparison"></div>
 <details id="trend-help" class="secondary"><summary>How this is calculated</summary>
-<p>Each outing needs five pitches of this type and a single effort logged throughout. The baseline is the median of the last two or three qualifying dates within 10 effort points of this outing. Dates with multiple qualifying sessions are skipped.</p>
+<p>Each outing needs at least five pitches of this type and the same effort logged on every pitch. The baseline is the median of the last two or three qualifying dates within 10 effort points of this outing. Dates with multiple qualifying sessions are skipped.</p>
 <p>Drops of 0.5, 1.0 and 2.0 mph trigger Mild, Notable and High flags. The last three comparable averages are rising or falling if both steps move at least 0.25 mph in that direction. A range under 0.5 mph is steady. Other patterns are mixed. Calculations use unrounded values.</p>
 <p>These are velocity comparisons only. Check the context with the player before assigning work.</p></details>
 </section>
 <section id="bullpen-review">
-<div class="inbox-heading"><h3>Session history</h3><label>Chart <select id="metric"><option value="velo">Velocity</option><option value="spin">Spin</option></select></label></div>
-<svg id="chart" viewBox="0 0 620 176" role="img" aria-label="Average by session date"></svg>
+<div class="inbox-heading"><h3>Session history</h3><label>Chart <select id="metric"><option value="velo">Velocity (mph)</option><option value="spin">Spin (rpm)</option></select></label></div>
+<svg id="chart" viewBox="0 0 380 166" role="img" aria-label="Average by session date"></svg>
 <p id="chart-empty" class="muted" hidden>No readings available for this metric.</p>
 <details id="session-details" class="secondary"><summary>Session numbers</summary>
 <div class="scroll" id="raw-table"><table><thead><tr><th>Date</th><th>Pitches</th><th>Avg velo</th><th>Peak velo</th><th>Avg spin</th><th>Velo vs previous date</th></tr></thead><tbody id="history"></tbody></table></div>

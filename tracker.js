@@ -282,20 +282,28 @@ function plot(allDays,metric){
   svg.setAttribute('aria-label',(metric==='velo'?'Average velocity':'Average spin')+' by date; values are also in the table.');
   const stamp=d=>Date.parse(d.date), base=stamp(days[0]), span=stamp(days.at(-1))-base, vals=days.map(d=>d[metric]), lo=Math.min(...vals),hi=Math.max(...vals);
   const pad=metric==='velo'?Math.max(1,(hi-lo)*.22):Math.max(50,(hi-lo)*.22), bottom=lo-pad,top=hi+pad;
-  const x=d=>span?76+(stamp(d)-base)*499/span:326;
-  const y=v=>139-(v-bottom)*116/(top-bottom);
+  const x=d=>span?48+(stamp(d)-base)*296/span:196;
+  const y=v=>130-(v-bottom)*110/(top-bottom);
   function node(tag,attrs,txt){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(txt)n.textContent=txt;svg.append(n);return n}
   for(const v of [bottom,(bottom+top)/2,top]){
-    node('line',{x1:76,x2:575,y1:y(v),y2:y(v),stroke:'var(--chart-line)','stroke-opacity':'.55'});
-    node('text',{x:69,y:y(v)+4,'text-anchor':'end',fill:'var(--muted)','font-size':12},metric==='velo'?v.toFixed(1):Math.round(v).toLocaleString('en-US'));
+    node('line',{x1:48,x2:344,y1:y(v),y2:y(v),stroke:'var(--chart-line)','stroke-opacity':'.55'});
+    node('text',{x:42,y:y(v)+4,'text-anchor':'end',fill:'var(--muted)','font-size':13},metric==='velo'?v.toFixed(1):Math.round(v).toLocaleString('en-US'));
   }
   let segment=[];
-  const drawSegment=()=>{if(segment.length>1)node('polyline',{points:segment.join(' '),fill:'none',stroke:'currentColor','stroke-width':3,'stroke-linejoin':'round'});segment=[]};
+  const drawSegment=()=>{if(segment.length>1)node('polyline',{points:segment.join(' '),fill:'none',stroke:'currentColor','stroke-width':2.5,'stroke-linejoin':'round'});segment=[]};
   for(const d of allDays){if(Number.isFinite(d[metric]))segment.push(x(d)+','+y(d[metric]));else drawSegment()}
   drawSegment();
-  days.forEach(d=>{const dot=node('circle',{cx:x(d),cy:y(d[metric]),r:5,fill:'currentColor'});const title=document.createElementNS('http://www.w3.org/2000/svg','title');title.textContent=d.date+': '+(metric==='velo'?mph(d.velo):rpm(d.spin));dot.append(title)});
-  const ends=span?[days[0],days.at(-1)]:[days[0]];
-  ends.forEach(d=>node('text',{x:x(d),y:161,'text-anchor':'middle',fill:'var(--muted)','font-size':12},d.date));
+  days.forEach(d=>{const dot=node('circle',{cx:x(d),cy:y(d[metric]),r:4,fill:'currentColor'});const title=document.createElementNS('http://www.w3.org/2000/svg','title');title.textContent=d.date+': '+(metric==='velo'?mph(d.velo):rpm(d.spin));dot.append(title)});
+  // Leave space for the final reading, even when outings cluster on adjacent days.
+  const sameYear=days[0].date.slice(0,4)===days.at(-1).date.slice(0,4);
+  const gap=sameYear?62:86;
+  let prior=-Infinity;
+  for(const d of days){
+    if(d!==days.at(-1)&&(x(d)-prior<gap||x(days.at(-1))-x(d)<gap))continue;
+    const label=sameYear?shortDate(d):d.date.slice(0,7);
+    node('text',{x:x(d),y:155,'text-anchor':'middle',fill:'var(--muted)','font-size':13},label);
+    prior=x(d);
+  }
 }
 function render(preferredType){
   const rows=showSample?demoRows():realRows;
@@ -361,6 +369,7 @@ $('quick-import').addEventListener('click',()=>{
 $('files').addEventListener('cancel',()=>{uploadedFromTop=false});
 $('files').addEventListener('change',async e=>{
   const files=[...e.target.files];if(!files.length||pending)return;
+  if(!canDiscardEdits()){e.target.value='';uploadedFromTop=false;return}
   const priorType=$('type').value,quick=uploadedFromTop;
   uploadedFromTop=false;$('staff-import-status').hidden=true;
   sampleAssignments=[];resetStaffFilter();clearDraft();resetCorrections();pitchPickerReady=!!priorType;pending=true;$('files').disabled=true;showSample=false;notes=[];render();
@@ -447,7 +456,13 @@ $('retry-roster-save').addEventListener('click',()=>{
 });
 $('sample').addEventListener('click',()=>{sampleAssignments=[];resetStaffFilter();showSample=true;activePitcher=null;$('staff-import-status').hidden=true;render('four-seam');if(globalThis.location)document.getElementById('heading-overview').focus()});
 $('real').addEventListener('click',()=>{sampleAssignments=[];resetStaffFilter();showSample=false;activePitcher=null;pitchPickerReady=false;render();if(globalThis.location)location.hash='overview'});
-$('type').addEventListener('change',()=>{pitchPickerReady=true;render()});$('metric').addEventListener('change',()=>plot(chartDays,$('metric').value));
+$('type').addEventListener('change',()=>{
+  if(!canDiscardEdits()){$('type').value=JSON.parse(reviewScope)[1];return}
+  pitchPickerReady=true;
+  $('trend-filter').value='';
+  render();
+});
+$('metric').addEventListener('change',()=>plot(chartDays,$('metric').value));
 $('remember').addEventListener('change',changeSaving);
 function changeSaving(){
   const enabled=$('remember').checked;
@@ -507,9 +522,17 @@ if(desktop?.backup){
 let plans=[],editingPlan=null,planSequence=0,planSaveFailed=false;
 let activePitcher=null,editor=null,review=[],reviewScope='',planUploadVersion=0,pitchPickerReady=false;
 function clearDraft(){editor=null;emailEntries.clear();$('share-plan').open=false}
+function canDiscardEdits(){
+  return !editor?.dirty||confirm('Discard the unassigned changes for '+$('heading-pitchers').textContent+'? The saved plan will stay unchanged.');
+}
 function selectPitcher(key){
-  if(key!==activePitcher){activePitcher=key;clearDraft();$('session-details').open=false}
+  if(key!==activePitcher){
+    if(!canDiscardEdits())return false;
+    activePitcher=key;
+    clearDraft();$('session-details').open=false;
+  }
   render();
+  return true;
 }
 function cleanPlan(p){
   if(!p||!PLAN_TIERS.includes(p.tier)||(p.trend!==undefined&&p.trend!==''&&!Planning.trends.includes(p.trend))||typeof p.name!=='string'||typeof p.body!=='string')return null;
@@ -750,7 +773,7 @@ function renderEditor(player){
     },'inline-action');
     explain.replaceChildren(create('span','Session only. '),enable,create('span',' to keep assignments on this device.'));
   }
-  form.append(pair,field('Practice plan',pick,'player-plan'),title,field('Player instructions',body,'assignment-body'),noteDetails,buttons,explain);
+  form.append(pair,field('Start from',pick,'player-plan'),title,field('Player instructions',body,'assignment-body'),noteDetails,buttons,explain);
   if(player.record&&!player.assigned)form.append(create('p','Replacing “'+player.record.name+'” for the '+player.date+' outing.','muted'));
   for(const [control,key] of [[date,'practice'],[note,'note'],[body,'body'],[name,'name']]){
     control.addEventListener('input',()=>{
@@ -845,7 +868,7 @@ function renderPlayer(player,pen){
   status.textContent=player?[player.date,player.reason?'Needs review':player.tier==='No flag'?'No drop flagged':player.tier+' velocity flag'].join(' · '):'';
   status.className=player?.reason?'warn':player?.tier==='No flag'?'muted':pen?.level;
   reason.textContent=player?.reason??(player&&pen?.baseline!=null?
-    mph(pen.velo)+' at '+pen.effort+'% effort · '+(Math.abs(pen.delta)<.05?'matches ':mph(Math.abs(pen.delta))+(pen.delta<0?' below ':' above '))+mph(pen.baseline)+' baseline ('+pen.baselineCount+' dates).':'');
+    mph(pen.velo)+' at '+pen.effort+'% effort · '+(Math.abs(pen.delta)<.05?'matches ':mph(Math.abs(pen.delta))+(pen.delta<0?' below ':' above '))+mph(pen.baseline)+' baseline.':'');
   renderComparison(player,pen);
   renderPlanHistory(player);
   title.textContent='Practice plan';state.textContent='';
@@ -1186,15 +1209,16 @@ let staffFilter='all',staffEntries=[],nextPitcher=null;
 function resetStaffFilter(){
   staffFilter='all';
   $('staff-search').value='';
+  $('trend-filter').value='';
 }
 for(const key of Object.keys(staffFilters)){
   $('filter-'+key).addEventListener('click',()=>{staffFilter=key;filterStaff()});
 }
 $('staff-search').addEventListener('input',filterStaff);
+$('trend-filter').addEventListener('change',filterStaff);
 $('clear-filter').addEventListener('click',()=>{resetStaffFilter();filterStaff();$('filter-all').focus()});
 $('next-player').addEventListener('click',()=>{
-  if(!nextPitcher)return;
-  selectPitcher(nextPitcher);
+  if(!nextPitcher||!selectPitcher(nextPitcher))return;
   $('heading-pitchers').focus();
   globalThis.scrollTo?.(0,0);
 });
@@ -1245,37 +1269,40 @@ function staffRow({player,state}){
   link.append(lead,speed,grade,trend,plan,arrow);
   link.addEventListener('click',e=>{
     if(e?.metaKey||e?.ctrlKey||e?.shiftKey||e?.altKey)return;
-    selectPitcher(player.key);
+    if(!selectPitcher(player.key))e.preventDefault();
   });
   return link;
 }
 function filterStaff(){
-  const query=norm($('staff-search').value);
-  const visible=staffEntries.filter(({player:p})=>
-    (staffFilter==='all'||p.status===staffFilter)&&norm(p.label).includes(query));
+  const query=norm($('staff-search').value),trend=$('trend-filter').value;
+  const scoped=staffEntries.filter(({player:p})=>
+    (!trend||(p.tier?p.pen.trend:'Ungraded')===trend)&&norm(p.label).includes(query));
+  const visible=scoped.filter(({player:p})=>staffFilter==='all'||p.status===staffFilter);
   for(const [key,label] of Object.entries(staffFilters)){
     const button=$('filter-'+key);
-    const count=key==='all'?staffEntries.length:staffEntries.filter(e=>e.player.status===key).length;
+    const count=key==='all'?scoped.length:scoped.filter(e=>e.player.status===key).length;
     button.textContent=label+' '+count;
     button.setAttribute('aria-pressed',String(staffFilter===key));
   }
   $('inbox-cards').replaceChildren(...visible.map(staffRow));
   $('roster-head').hidden=!visible.length;
   $('no-results').hidden=!staffEntries.length||!!visible.length;
+  const after=scoped.findIndex(e=>e.player.key===activePitcher)+1;
+  const next=[...scoped.slice(after),...scoped.slice(0,after)].find(({player:p})=>
+    p.key!==activePitcher&&p.tier&&!p.assigned);
+  nextPitcher=next?.player.key??null;
+  $('next-player').hidden=!nextPitcher;
+  if(next)$('next-player').setAttribute('title',next.player.label);
 }
 function renderStaff(pens,type){
-  const entries=staffEntries=pending?[]:inboxEntries(review,pens,type);
+  const entries=pending?[]:inboxEntries(review,pens,type);
+  staffEntries=entries;
   $('inbox-welcome').hidden=review.length>0||pending;
   $('coach-inbox').hidden=pending;
   $('staff-tools').hidden=$('roster-foot').hidden=!entries.length;
   $('inbox-status').textContent=pending?'Reading CSVs…':entries.length?
     entries.length+' pitcher'+(entries.length===1?'':'s')+
     (type&&type!==UNTAGGED?' · '+entries.filter(x=>x.state==='flagged').length+' flagged':' · choose a pitch type to see flags'):'';
-  const index=entries.findIndex(e=>e.player.key===activePitcher);
-  const next=[...entries.slice(index+1),...entries.slice(0,index)].find(e=>e.player.tier&&!e.player.assigned);
-  nextPitcher=next?.player.key??null;
-  $('next-player').hidden=!nextPitcher;
-  if(next)$('next-player').setAttribute('title',next.player.label);
   filterStaff();
 }
 function initWorkspace(){

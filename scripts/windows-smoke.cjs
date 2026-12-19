@@ -141,13 +141,22 @@ async function checkSampleViews(app) {
   }
   await app.js(()=>document.querySelector('#sample').click());
   await until('sample roster',()=>app.js(()=>document.querySelectorAll('.staff-row').length===3));
+  await app.js(()=>{
+    const filter=document.querySelector('#trend-filter');
+    filter.value='Rising';
+    filter.dispatchEvent(new Event('change'));
+  });
+  await until('trend filter selects only the rising example',()=>app.js(()=>
+    document.querySelectorAll('.staff-row').length===1 &&
+    document.querySelector('.staff-row').textContent.includes('Alex Rivera')));
+  await app.js(()=>document.querySelector('#clear-filter').click());
   await capture('staff',1200,800);
   await capture('staff-small',375,900);
   await navigate(app,'.staff-row','pitchers');
   await until('sample comparison and assignment controls',()=>app.js(()=>
     document.querySelector('#heading-pitchers').textContent==='Jordan Lee' &&
     document.querySelector('#coach-read')?.value==='Falling'));
-  await capture('pitcher-small',375,1400);
+  await capture('pitcher-small',375,1640);
   await capture('pitcher',1200,900);
   await app.js(()=>document.querySelector('#assign-plan').click());
   await until('sample assignment never offers a live recipient',()=>app.js(()=>
