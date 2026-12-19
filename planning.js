@@ -67,6 +67,21 @@ const Planning = (() => {
     });
   }
 
+  // A follow-up is descriptive only. Never compare two different pitches,
+  // regraded source data, or sessions before the intended practice.
+  function followUp(a, sessions, type) {
+    if (norm(a.pitch) !== type) return null;
+    const source = sessions.find(s => s.date === a.date && s.session === a.points.at(-1).session);
+    if (!source?.points || JSON.stringify(a.points) !== JSON.stringify(source.points)) return null;
+    const counts = new Map();
+    for (const s of sessions) counts.set(s.date, (counts.get(s.date) || 0) + 1);
+    if (counts.get(a.date) !== 1) return null;
+    const next = sessions.find(s => s.date > a.date && s.date >= a.practice &&
+      counts.get(s.date) === 1 && s.n >= 5 && s.effort != null &&
+      Math.abs(s.effort - source.effort) <= 10);
+    return next ? {date:next.date, effort:next.effort, velo:next.velo, delta:next.velo - source.velo} : null;
+  }
+
   function isCurrent(a, player, pen) {
     return !!pen?.points && a.key === player.key && a.player === player.name &&
       a.date === player.date && !player.identity.collision && player.sessions.size === 1 &&
@@ -87,8 +102,9 @@ const Planning = (() => {
   function options(plans, tier, read) {
     const fit = p => p.tier !== tier ? 3 : p.trend === read ? 0 : !p.trend ? 1 : 2;
     const own = [...plans].sort((a, b) => fit(a) - fit(b));
-    const first = tier === 'High' || tier === 'Notable' ? 'Falling' : read;
-    const defaults = [first, first === 'Falling' ? 'Review' : 'Record'].map(key => {
+    const reviewFirst = {Falling:'Falling', Mixed:'Mixed', Steady:'Review', Rising:'Record'};
+    const first = tier === 'High' || tier === 'Notable' ? reviewFirst[read] : read;
+    const defaults = [...new Set([first, ...Object.keys(starters)])].map(key => {
       const [name, body] = starters[key];
       return {id:'starter-' + key, name, body, group:'Starters'};
     });
@@ -98,6 +114,6 @@ const Planning = (() => {
       ...own.filter(p => fit(p) >= 2).map(p => ({...p, group:'Other saved plans'}))
     ];
   }
-  return {tiers, trends, norm, athleteKey, point, grade, direction, validate, readAssignments, isCurrent, options};
+  return {tiers, trends, norm, athleteKey, point, grade, direction, validate, readAssignments, isCurrent, followUp, options};
 })();
 if (typeof module !== 'undefined') module.exports = Planning;

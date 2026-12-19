@@ -107,7 +107,7 @@ details[open] > summary { margin-bottom:7px }
 .recap .cards div { background:var(--soft); border-radius:8px; padding:9px }
 .recap .cards strong { display:block; color:var(--accent); font-size:clamp(16px,2vw,24px) }
 @media (max-width:770px) {
-  .app-shell { grid-template-columns:1fr }
+  .app-shell { grid-template-columns:minmax(0,1fr) }
   .rail { position:static; height:auto; border-right:0; border-bottom:1px solid var(--line); padding:11px 15px; gap:8px }
   .brand { margin:0 }
   .brand-logo { width:34px; height:34px }
@@ -181,7 +181,7 @@ details[open] > summary { margin-bottom:7px }
 .pitcher-header a { font-weight:600; text-decoration:none }
 .pitcher-header a:hover { text-decoration:underline }
 #pitcher-history { display:grid; grid-template-columns:1fr 1.1fr; gap:18px; margin-top:15px; align-items:start }
-.evidence,.decisions { min-width:0; display:grid; gap:18px }
+.evidence,.decisions { min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:18px }
 #pitcher-history section { min-width:0; padding:clamp(14px,1.75vw,24px); background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); overflow-wrap:anywhere }
 #pitcher-history summary { font-size:14px }
 #player-review-status { margin-bottom:5px; font-weight:650 }
@@ -196,7 +196,7 @@ details[open] > summary { margin-bottom:7px }
 #chart { margin:6px 0 }
 .secondary:last-child:not([open]) { margin-bottom:-7px }
 .assigned-label { font-size:14px; font-weight:650 }
-.assignment-form,.plan-copy { display:grid; gap:14px; padding-top:9px; min-width:0 }
+.assignment-form,.plan-copy { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; padding-top:9px; min-width:0 }
 .assignment-form label,.email-card > label { display:block; min-width:0; font-weight:600; font-size:14px }
 .assignment-form input,.assignment-form textarea,.assignment-form select { display:block; font-size:15px; font-weight:400; width:100%; min-width:0; margin-top:5px; text-overflow:ellipsis }
 .assignment-form textarea { line-height:1.55; padding:10px 12px }
@@ -242,7 +242,7 @@ details[open] > summary { margin-bottom:7px }
   .staff-row,.staff-plan,.staff-flag { font-size:13px }
 }
 @media (max-width:770px) {
-  .app-shell { grid-template-columns:1fr }
+  .app-shell { grid-template-columns:minmax(0,1fr) }
   .rail { padding:12px 14px }
   .rail nav a { font-size:13px }
   #workspace { padding-inline:14px }
@@ -282,3 +282,7 @@ details[open] > summary { margin-bottom:7px }
   .staff-plan small { white-space:normal }
   .bar label > select,.bar label > input:not([type=checkbox]) { margin-left:0 }
 }
+
+button.inline-action { min-height:0; color:var(--accent); border:0; background:none; padding:0; text-decoration:underline; text-underline-offset:2px }
+.history-item > p { margin:4px 0; font-size:14px }
+.follow-up { font-weight:600 }

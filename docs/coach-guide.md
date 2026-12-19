@@ -90,26 +90,87 @@ version, clear it and re-import the original files to restore TrackMan IDs.
 Summary PDFs and leaderboards are not pitch-by-pitch CSV exports. See the
 [TrackMan V3 field glossary](https://support.trackmanbaseball.com/hc/en-us/articles/5089413493787-Radar-Glossary-Of-V3-Terms).
 
-## Coach practice plans and drafts
+## Assigning practice plans
 
-In **Practice plans**, type/paste a plan or load a plain-text `.txt` file.
-Save up to three options each for **No flag**, **Mild**, **Notable**, and
-**High**. Include the workload and intensity in the plan itself. Plans can be
-edited or removed and are saved in this browser, separately from roster data.
-Use a trusted device and keep the original plans; browser storage is not a backup.
+A **flag** answers “How far below baseline was this outing?” A **trend**
+answers “How did the last three comparable averages move?” Neither determines
+the player's workload. Talk with the player about the setting and intent.
 
-Select a named pitch type, open a pitcher from **Staff**, then choose a plan
-under **Latest outing** if the outing has an eligible flag. The tracker holds missing or
-conflicting data, older flags, and multiple same-day sessions for coach review.
-A velocity flag alone does not prescribe a workload. Check in with the player
-before selecting a plan. A draft is for the pitcher you have open. Switching pitchers, importing, or
-changing the pitch type clears it; drafts do not persist across reloads.
+Staffline compares the latest outing with the two most recent qualifying
+dates from the baseline. If two earlier sessions on one date both qualify,
+that date is skipped. The flag can use a third earlier date, shown separately.
+The full history chart includes all outings for the selected pitch, including
+those that could not be graded.
 
-For email, choose a plan for a player on your imported roster. In the draft below the chosen plan, enter one address and confirm that it is correct and the
-player has agreed to receive plans. **Open email draft** pre-fills your default
-mail app with only the player's address, subject, and plan text. Review it
-there and press Send yourself. Browser mode does not send or track delivery. If the email app doesn't open or the plan cannot be
-prefilled, select and copy the provided email text into your email app.
+| Measured trend | Rule using unrounded mph | Example |
+| --- | --- | --- |
+| Rising | Both steps increase by at least 0.25 | 89 → 90 → 91 |
+| Falling | Both steps decrease by at least 0.25 | 92 → 91 → 89 |
+| Steady | The three averages span less than 0.5 | 91 → 90.8 → 91.1 |
+| Mixed | Any other pattern, including a single sharp drop after a flat pair | 91 → 91 → 88 |
+
+The flag uses drops of at least 0.5 mph for **Mild**, 1.0 for **Notable**
+and 2.0 for **High**. Smaller drops and increases show **No flag**. These
+thresholds are coaching conventions. A mixed trend can carry a High flag.
+
+### From the roster to a player's plan
+
+1. On a trusted device, enable roster saving under **Settings → Local storage**
+   if you want to keep assignments after closing Staffline. Without it, pitches,
+   assignments and notes last only for this session.
+2. Select a named pitch type. Choose **Needs plan** to work through eligible
+   outings or **Needs review** to investigate missing data, ambiguous players
+   and changes to a previous comparison. Search by name or displayed ID.
+3. Open a pitcher. Check the comparable dates, averages, efforts and baseline.
+   **Coach’s read** starts at the measured trend. Change it to record your
+   judgment without changing the CSV, the measured trend or the flag.
+4. Select an editable starter, your own template or **Custom plan**.
+   Set the workload and cues in **Player instructions**. Optionally choose a
+   practice date on or after the outing and add a **Private coach note**.
+5. Select **Assign plan**. Use **Next unassigned** to continue through eligible
+   pitchers or **Review email** to check the player-facing text. An assignment
+   is a local record. It does not indicate a send, delivery or completion.
+
+Each pitcher has one assignment for the outing across all pitch types. When
+viewing a different pitch, return to the original pitch to review the email,
+or explicitly replace the plan using the new comparison. **Edit plan** and
+**Remove** affect the current assignment only. Confirming replacement changes
+its saved instructions and note. Previously sent messages cannot be updated.
+
+Importing a newer outing moves the prior plan to **Plan history**. Open it
+with the same pitch selected to see the next comparable average and effort
+on or after the planned practice date. This comparison requires an unchanged
+source comparison and a single qualifying follow-up session on that date.
+It does not establish that the player completed the plan or that it caused
+the change.
+
+Changes
+to the session averages, pitch counts, efforts or comparison dates can make
+a plan outdated. Review the prior text in history, then replace or remove it.
+The old plan cannot be emailed from that view. Switching pitchers, importing
+or changing pitch type clears unassigned edits and email consent.
+
+### Reusable templates
+
+In **Practice plans**, type or paste a plan, or load a plain-text `.txt` file.
+Save up to three options each for **No flag**, **Mild**, **Notable** and
+**High**. Choose **Any trend** or target a particular coach read. Matches for
+both flag and read appear first, then same-flag general templates, starters
+and other saved options. You can choose another option regardless of the
+suggested match. Changes for one player do not edit the template, and editing
+a template leaves recorded assignments intact. The library saves separately
+from the roster, including while trying sample data.
+
+### Reviewing email
+
+Open **Review email** under the assigned plan. Only the greeting, plan
+name, optional practice date and player instructions go into the message.
+Keep private context in **Private coach note**. Enter one address and confirm
+the player agreed to receive plans. **Open email draft** fills your default
+mail app. Review the message there and press Send yourself. Browser mode
+does not send or track delivery. Use **Copy text** for long instructions or
+if the email app cannot open.
+
 ### Saved roster emails
 
 On a trusted device, turn on roster saving under **Settings**, then
@@ -124,7 +185,7 @@ for that player across sessions. Don't reuse IDs for other players. No address
 is saved or prefilled on a name alone. Ambiguous matches and changed display
 names won't prefill an existing saved address. Reconfirm before saving again.
 
-Selecting a plan for a matching player prefills the address, but the coach
+Assigning a plan for a matching player prefills the address, but the coach
 still checks permission for each draft and sends in their own email app.
 Unsaved edits in the draft do not change the roster contact. Sample mode
 does not show or save contacts.
@@ -148,12 +209,12 @@ you do not have to reload previous CSVs. The existing duplicate detection still
 applies. Confirm the save status before closing. CSV is still the input format;
 direct device uploads and manual session entry are not part of this preview.
 
-The Windows app stores imported pitches, opted-in contacts, and saved plans
+The Windows app stores saved pitches, assignments, coach notes, contacts and templates
 in its local per-user app data. It does not send them to a server. The browser
 version has its own storage and does not migrate automatically. Keep your source CSVs and periodically use **Backup and restore**.
 Use a trusted Windows profile; app data files are not
 encrypted by Staffline. Turning off roster saving removes the saved roster and
-its contacts; saved plans are separate. The Windows installer is a test build,
+its contacts, assignments and notes from disk. Saved templates are separate. The Windows installer is a test build,
 not a signed release for distribution to teams.
 
 Build on Windows with Node.js 24: `npm ci`, `npm test`, then
@@ -178,7 +239,7 @@ the main roster. An optional local setup JSON has format
 `{"format":"staffline-test-player-v1","name":"Example","email":"player@example.test"}`;
 loading the file fills the inputs, but does not give consent or send anything.
 
-For a real player, choose the practice plan, verify the recipient and opt-in,
+For a real player, assign the plan, open **Review email**, verify the recipient and opt-in,
 review the preview, and press **Review and send email**. A final dialog names
 the sender, recipient and exact message. No batch or automatic sends. Gmail
 acceptance does not prove inbox delivery. Staffline stores only message
@@ -190,8 +251,9 @@ sending live mail.
 ### Desktop: back up and restore this PC's saved data
 
 Open **Settings → Local storage → Backup and restore**. **Save backup** saves a
-`.staffline-backup` file with your saved roster, pitch history, and practice
-plans. Keep it somewhere private: it contains athlete names and pitch data.
+`.staffline-backup` file with your roster, pitch history, assignments, coach notes and templates.
+Keep it private. Version 0.2 reads both older version 1 backups and new
+version 2 files. Older builds cannot restore version 2 backups.
 It does not contain saved roster emails, the private test player, mail history,
 or Gmail credentials. Save any unsaved imports or plan edits first.
 

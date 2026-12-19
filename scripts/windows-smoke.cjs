@@ -126,6 +126,44 @@ async function navigate(app,id,view) {
   },view));
 }
 
+// Only capture the built-in fictional roster on a new, isolated Windows profile.
+async function checkSampleViews(app) {
+  const out=path.resolve('dist','sample-views');
+  fs.mkdirSync(out,{recursive:true});
+  async function capture(name,width,height){
+    await app.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+    await until('layout fits '+name,()=>app.js(w=>
+      window.innerWidth===w && document.documentElement.scrollWidth<=w &&
+      !document.querySelector('#workspace-state').hidden,width));
+    const shot=await app.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,
+      clip:{x:0,y:0,width,height,scale:1}});
+    fs.writeFileSync(path.join(out,name+'.png'),Buffer.from(shot.data,'base64'));
+  }
+  await app.js(()=>document.querySelector('#sample').click());
+  await until('sample roster',()=>app.js(()=>document.querySelectorAll('.staff-row').length===3));
+  await capture('staff',1200,800);
+  await capture('staff-small',375,900);
+  await navigate(app,'.staff-row','pitchers');
+  await until('sample comparison and assignment controls',()=>app.js(()=>
+    document.querySelector('#heading-pitchers').textContent==='Jordan Lee' &&
+    document.querySelector('#coach-read')?.value==='Falling'));
+  await capture('pitcher-small',375,1400);
+  await capture('pitcher',1200,900);
+  await app.js(()=>document.querySelector('#assign-plan').click());
+  await until('sample assignment never offers a live recipient',()=>app.js(()=>
+    document.querySelector('#assigned-plan').textContent.includes('Check-in and review') &&
+    !document.querySelector('#email-address')));
+  await app.js(()=>document.querySelector('#next-player').click());
+  await until('next eligible pitcher',()=>app.js(()=>
+    document.querySelector('#heading-pitchers').textContent==='Alex Rivera' &&
+    document.querySelector('#coach-read')?.value==='Rising'));
+  await navigate(app,'#nav-overview','overview');
+  await capture('assigned',1200,800);
+  await app.send('Emulation.clearDeviceMetricsOverride');
+  await app.js(()=>document.querySelector('#real').click());
+  await until('clean roster after sample',()=>app.js(()=>!document.querySelector('.staff-row')));
+}
+
 async function main() {
   const exe = path.resolve(process.argv[2]);
   assert.ok(fs.existsSync(exe), 'Installed Staffline.exe not found');
@@ -146,6 +184,7 @@ async function main() {
       await until('default overview and loaded stylesheet',()=>app.js(()=>
         !document.querySelector('#overview').hidden && document.querySelector('#data').hidden &&
         getComputedStyle(document.querySelector('.app-shell')).display==='grid'));
+      await checkSampleViews(app);
       await navigate(app,'#nav-plans','plans');
       await app.js(() => {
         document.querySelector('#plan-tier').value = 'High';

@@ -462,6 +462,18 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   assert.equal(run('review[0].status'),'open');
   assert.equal(run('review[0].history.length'),1);
   assert.equal(draft(),undefined);
+  assert.match(node('past-plans').children[0].children[2].textContent,/Next comparable outing.*2027-01-29/);
+  const prior=report('review[0].history[0]');
+  const sessions=report('review[0].sessionsForPitch');
+  const compare=(a,list=sessions,type='slider')=>Planning.followUp(a,list,type);
+  assert.equal(compare(prior).delta,0);
+  assert.equal(compare({...prior,practice:'2027-02-01'}),null);
+  assert.equal(compare(prior,sessions,'four-seam'),null);
+  assert.equal(compare(prior,[...sessions,sessions.at(-1)]),null);
+  assert.equal(compare(prior,[...sessions.slice(0,-1),{...sessions.at(-1),effort:79}]),null);
+  assert.equal(compare(prior,[...sessions.slice(0,-1),{...sessions.at(-1),effort:null}]),null);
+  assert.equal(compare(prior,[...sessions.slice(0,-1),{...sessions.at(-1),n:4}]),null);
+  assert.equal(compare({...prior,points:prior.points.map(p=>({...p,n:6}))}),null);
   assign();
   assert.equal(run('assignments.length'),2);
   clickButton('assigned-plan','Remove');
