@@ -719,11 +719,16 @@ function updateAssignment(player,record){
   $('assignment-title').focus();
   assignmentMessage(record?'Plan assigned. No email sent.':'Assignment removed.');
 }
+function manualEligible(player){
+  return !!player?.pen && contactEligible(player.identity) &&
+    ['Effort not logged','Effort missing on some pitches','Conflicting effort entries'].includes(player.reason);
+}
 function startEditor(player,existing){
-  const read=existing?.read??player.pen.trend;
-  const choice=Planning.options(plans,player.tier,read)[0];
-  editor={read,source:existing?'custom':choice.id,name:existing?.name??choice.name,body:existing?.body??choice.body,
-    note:existing?.note??'',practice:existing?.practice??'',dirty:false,custom:!!existing};
+  const manual=existing?existing.manualSession!==undefined:!player.tier;
+  const read=manual?null:(existing?.read??player.pen.trend);
+  const choice=manual?null:Planning.options(plans,player.tier,read)[0];
+  editor={manual,read,source:existing?'custom':choice?.id??'custom',name:existing?.name??choice?.name??'',
+    body:existing?.body??choice?.body??'',note:existing?.note??'',practice:existing?.practice??'',dirty:false,custom:!!existing};
 }
 function renderEditor(player){
   if(!editor)startEditor(player);
@@ -733,7 +738,8 @@ function renderEditor(player){
     date=create('input'),note=create('textarea');
   for(const trend of Planning.trends)read.append(option(trend,trend+(trend===player.pen.trend?' · measured':'')));
   read.value=draft.read;
-  const choices=Planning.options(plans,player.tier,draft.read);
+  const choices=draft.manual?[...plans].sort((a,b)=>a.name.localeCompare(b.name))
+    .map(p=>({...p,group:'Saved plans'})):Planning.options(plans,player.tier,draft.read);
   let group;
   for(const choice of choices){
     if(!group||group.label!==choice.group){
@@ -751,7 +757,9 @@ function renderEditor(player){
   note.value=draft.note;note.rows=2;note.maxLength=600;
   note.placeholder='Context for staff only. Excluded from email.';
   const pair=create('div','','field-pair');
-  pair.append(field('Coach’s read',read,'coach-read'),field('Practice date (optional)',date,'practice-date'));
+  if(draft.manual)pair.append(create('small','Coach observation · No measured trend','muted'));
+  else pair.append(field('Coach’s read',read,'coach-read'));
+  pair.append(field('Practice date (optional)',date,'practice-date'));
   const title=field('Plan name',name,'assignment-name');
   title.hidden=pick.value!=='custom';
   const noteDetails=create('details','','note-details');
@@ -803,12 +811,14 @@ function renderEditor(player){
   });
   form.addEventListener('submit',e=>{
     e.preventDefault();
-    if(pending||draft!==editor||!player.tier||!review.includes(player))return;
+    if(pending||draft!==editor||!review.includes(player)||
+      (draft.manual?!(manualEligible(player)||player.assigned?.manualSession!==undefined):!player.tier))return;
     let record;
     try{
       record=Planning.validate({
         key:player.key,player:player.name,date:player.date,pitch:pitchName($('type').value),
-        points:player.pen.points,read:read.value,practice:date.value,
+        ...(draft.manual?{points:[],read:null,manualSession:player.pen.session}:{points:player.pen.points,read:read.value}),
+        practice:date.value,
         name:name.value.trim(),body:body.value.trim(),note:note.value.trim(),savedAt:Date.now()
       });
     }catch{
@@ -820,9 +830,13 @@ function renderEditor(player){
 }
 function planContent(a){
   const box=create('div','','plan-copy');
-  const {tier,trend}=Planning.grade(a.points);
-  const meta=[a.pitch,tier==='No flag'?tier:tier+' flag','Coach’s read: '+a.read];
-  if(a.read!==trend)meta.push('Measured: '+trend);
+  const meta=[a.pitch];
+  if(a.manualSession!==undefined)meta.push('Coach observation','No measured trend');
+  else{
+    const {tier,trend}=Planning.grade(a.points);
+    meta.push(tier==='No flag'?tier:tier+' flag','Coach’s read: '+a.read);
+    if(a.read!==trend)meta.push('Measured: '+trend);
+  }
   box.append(create('strong',a.name),create('small',meta.join(' · ')));
   if(a.practice)box.append(create('p','Practice on '+a.practice,'practice-on'));
   box.append(create('p',a.body,'instructions'));
@@ -843,7 +857,7 @@ function renderPlanHistory(player){
     entry.append(create('summary',a.date+' · '+a.name+(updated?' · Review required':'')));
     const point=a.points.at(-1);
     const followUp=Planning.followUp(a,player.sessionsForPitch,$('type').value);
-    entry.append(create('p',a.pitch+' at assignment · '+mph(point.velo)+' at '+point.effort+'% effort','muted'));
+    if(point)entry.append(create('p',a.pitch+' at assignment · '+mph(point.velo)+' at '+point.effort+'% effort','muted'));
     if(followUp)entry.append(create('p','Next comparable outing · '+followUp.date+' · '+mph(followUp.velo)+
       ' at '+followUp.effort+'% effort ('+signed(followUp.delta,mph)+')','follow-up'));
     entry.append(planContent(a));
@@ -883,7 +897,7 @@ function renderPlayer(player,pen){
         buttons.append(action('Edit plan',()=>{clearDraft();startEditor(player,a);renderPlayer(player,pen);$('assignment-body').focus()}));
       }else{
         buttons.append(action('View '+a.pitch+' plan',()=>{render(norm(a.pitch));$('assignment-title').focus()}));
-        if(player.tier)buttons.append(action('Replace using '+pitchName($('type').value),()=>{
+        if(player.tier||manualEligible(player))buttons.append(action('Replace using '+pitchName($('type').value),()=>{
           startEditor(player);renderPlayer(player,pen);
         }));
       }
@@ -891,7 +905,11 @@ function renderPlayer(player,pen){
       saved.append(buttons);
     }else{
       if(player.record&&!a)context.append(create('p','Outing or baseline changed. Review the previous plan in Plan history before replacing it.','warn'));
-      if(player.tier)renderEditor(player);
+      if(player.tier||editor)renderEditor(player);
+      else if(manualEligible(player)){
+        context.append(create('p','No measured trend. The outing still needs review. You can assign a plan based on your own observation.','muted'),
+          action('Create manual plan',()=>{startEditor(player);renderPlayer(player,pen);$('assignment-name').focus()}));
+      }
       else context.append(create('p',holdHelp(player.reason),'muted'));
     }
   }
@@ -900,7 +918,7 @@ function renderPlayer(player,pen){
 function holdHelp(reason){
   if(reason==='Select a named pitch type')return 'Choose one named pitch type above to compare outings and assign a plan.';
   if(reason==='Selected pitch absent on latest date')return 'Choose a pitch thrown on the latest date. An older outing can’t determine this plan.';
-  if(reason.includes('effort')&&!reason.includes('dates'))return 'Check the effort entries in the CSV. Every pitch in the outing needs the same effort before you can assign a plan.';
+  if(reason.includes('effort')&&!reason.includes('dates'))return 'Check the effort entries in the CSV. Every pitch in the outing needs the same effort before Staffline can grade it.';
   if(reason.includes('dates')||reason.includes('usable'))return 'Import at least five pitches of this type per outing and two prior dates within 10 effort points to unlock planning.';
   if(reason.includes('Multiple'))return 'Review the sessions in the source data. A single outing on the latest date is required for assignment.';
   return 'Verify player IDs and names in the source data before assigning or sharing a plan.';
@@ -1277,10 +1295,10 @@ function filterStaff(){
   const query=norm($('staff-search').value),trend=$('trend-filter').value;
   const scoped=staffEntries.filter(({player:p})=>
     (!trend||(p.tier?p.pen.trend:'Ungraded')===trend)&&norm(p.label).includes(query));
-  const visible=scoped.filter(({player:p})=>staffFilter==='all'||p.status===staffFilter);
+  const visible=scoped.filter(({player:p})=>staffFilter==='all'||p.status===staffFilter||(staffFilter==='review'&&!!p.reason));
   for(const [key,label] of Object.entries(staffFilters)){
     const button=$('filter-'+key);
-    const count=key==='all'?scoped.length:scoped.filter(e=>e.player.status===key).length;
+    const count=key==='all'?scoped.length:scoped.filter(({player:p})=>p.status===key||(key==='review'&&!!p.reason)).length;
     button.textContent=label+' '+count;
     button.setAttribute('aria-pressed',String(staffFilter===key));
   }

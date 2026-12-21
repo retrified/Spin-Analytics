@@ -501,6 +501,58 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   assert.equal(JSON.parse(st.get(legacyKey)).assignments.length,0);
   assert.equal(run('assignments.length'),0);
   assert.equal(run('realRows.length'),0);
+  // A synthetic falling raw history must remain ungraded after a manual plan.
+  const manualPens=['2027-02-01','2027-02-08','2027-02-15'].flatMap((d,i)=>trackPen(d,Array(6).fill(91-i),[]));
+  const importManual=async rows=>{
+    const csv=[effortHeader,...rows].join('\n');
+    file.files=[{name:'manual.csv',size:csv.length,text:async()=>csv}];
+    await file.handlers.change({target:file});
+    run("selectPitcher(athleteKey(realRows[0]))");
+  };
+  await importManual(manualPens);
+  assert.equal(run('review[0].reason'),'Effort not logged');
+  assert.equal(run('review[0].pen.velo'),89);
+  assert.equal(ui('assign-plan'),undefined);
+  clickButton('assignment-context','Create manual plan');
+  assert.equal(ui('assignment-name').value,'');
+  assert.equal(ui('assignment-body').value,'');
+  assert.equal(ui('coach-read'),undefined);
+  act('assignment-name','Coach check-in');
+  act('assignment-body','Meet me at the field.');
+  act('private-note','Staff only note');
+  assign();
+  assert.equal(run('review[0].tier'),null);
+  assert.equal(run('review[0].pen.trend'),undefined);
+  const manualSaved=JSON.parse(st.get(legacyKey)).assignments[0];
+  assert.equal(manualSaved.read,null);
+  assert.equal(manualSaved.manualSession,'pen');
+  assert.deepEqual(manualSaved.points,[]);
+  assert.match(node('player-review-status').textContent,/Needs review/);
+  assert.equal(find(node('email-drafts'),'email-confirm').checked,false);
+  assert.doesNotMatch(draft(),/Staff only note|Coach observation|No measured trend/);
+  const backup=require('./desktop/backup.cjs');
+  const manualBackup=backup.snapshot((op,key)=>key===legacyKey?st.get(key):null);
+  const restoredManual=backup.parse(JSON.stringify(manualBackup)).roster;
+  assert.deepEqual(restoredManual.assignments,[manualSaved]);
+  assert.ok(restoredManual.rows.every(r=>r.effort===null));
+  assert.throws(()=>Planning.validate({...manualSaved,read:'Falling'}));
+  assert.throws(()=>Planning.validate({...manualSaved,manualSession:undefined}));
+  const manualNodes=new Map();
+  const manualReload=vm.createContext({Planning,document:{getElementById:id=>{
+    if(!manualNodes.has(id))manualNodes.set(id,el());
+    return manualNodes.get(id)
+  },createElement:el,createElementNS:el},localStorage:ctx.localStorage,confirm:()=>true});
+  vm.runInContext(src,manualReload);
+  assert.equal(vm.runInContext('review[0].assigned?.name',manualReload),'Coach check-in');
+  await importManual([manualPens.at(-1).replace(',pen,',',second,')]);
+  assert.equal(run('review[0].reason'),'Multiple sessions on latest date');
+  assert.equal(run('review[0].assigned'),undefined);
+  assert.equal(draft(),undefined);
+  node('clear').handlers.click();
+  await importManual(manualPens.map(row=>row.replace(',00101,',',,')));
+  assert.equal(run('review[0].reason'),'TrackMan pitcher ID is missing');
+  assert.equal(node('assignment-context').children.some(c=>c.textContent==='Create manual plan'),false);
+  console.log('Passed manual plan tests: no measured trend, consent off, local restore, backup, and identity/session holds.');
   console.log('Passed assignment tests: trend thresholds, baseline ambiguity, template matching, edits, privacy, reload, filters, failures, cross-pitch replacement, corrections, history and removal.');
   console.log('Passed correction review: TrackMan false flag cleared, original pitches and contacts preserved, unsafe matches held.');
   console.log('Passed roster durability tests: quota failure keeps old snapshot, warning survives view changes, retry saves, and turning off Remember clears storage.');

@@ -39,21 +39,23 @@ const Planning = (() => {
   const text = (s, limit, required = true) => typeof s === 'string' && s.length <= limit &&
     (!required || !!s.trim()) && !s.includes('\0');
   function validate(a) {
+    const manual = a?.manualSession !== undefined;
     if (!a || !text(a.key, 32768) || !text(a.player, 2048) || !text(a.pitch, 2048) ||
         !text(a.name, 80) || !text(a.body, 8000) || !text(a.note, 600, false) ||
-        !trends.includes(a.read) || !validDate(a.date) ||
+        (manual ? a.read !== null || !text(a.manualSession, 2048, false) : !trends.includes(a.read)) || !validDate(a.date) ||
         (a.practice !== '' && (!validDate(a.practice) || a.practice < a.date)) ||
         !Number.isSafeInteger(a.savedAt) || a.savedAt < 0 || a.savedAt > 8640000000000000 ||
-        !Array.isArray(a.points) || ![3, 4].includes(a.points.length) ||
+        !Array.isArray(a.points) || (manual ? a.points.length !== 0 : ![3, 4].includes(a.points.length)) ||
         a.points.some((p, i) => !p || !validDate(p.date) || !text(p.session, 2048, false) ||
           !Number.isSafeInteger(p.n) || p.n < 5 || !Number.isFinite(p.velo) || p.velo <= 0 ||
           !Number.isInteger(p.effort) || p.effort < 1 || p.effort > 100 ||
           (i && p.date <= a.points[i - 1].date)) ||
-        a.points.at(-1).date !== a.date ||
+        (!manual && a.points.at(-1).date !== a.date) ||
         a.points.some(p => Math.abs(p.effort - a.points.at(-1).effort) > 10))
       throw Error('Invalid practice assignment. Check the plan, dates and comparison data.');
     const {key, player, pitch, date, practice, read, name, body, note, savedAt} = a;
-    return {key, player, pitch, date, practice, read, name, body, note, savedAt, points:a.points.map(point)};
+    return {key, player, pitch, date, practice, read, name, body, note, savedAt, points:a.points.map(point),
+      ...(manual ? {manualSession:a.manualSession} : {})};
   }
   function readAssignments(raw, rows) {
     if (raw === undefined) return [];
@@ -70,7 +72,7 @@ const Planning = (() => {
   // A follow-up is descriptive only. Never compare two different pitches,
   // regraded source data, or sessions before the intended practice.
   function followUp(a, sessions, type) {
-    if (norm(a.pitch) !== type) return null;
+    if (a.manualSession !== undefined || norm(a.pitch) !== type) return null;
     const source = sessions.find(s => s.date === a.date && s.session === a.points.at(-1).session);
     if (!source?.points || JSON.stringify(a.points) !== JSON.stringify(source.points)) return null;
     const counts = new Map();
@@ -83,10 +85,14 @@ const Planning = (() => {
   }
 
   function isCurrent(a, player, pen) {
-    return !!pen?.points && a.key === player.key && a.player === player.name &&
-      a.date === player.date && !player.identity.collision && player.sessions.size === 1 &&
-      (!player.identity.source || !!player.identity.source.id) &&
-      JSON.stringify(a.points) === JSON.stringify(pen.points);
+    if (!pen || pen.date !== a.date || a.key !== player.key || a.player !== player.name ||
+        a.date !== player.date || player.identity.collision || player.sessions.size !== 1) return false;
+    const source = player.identity.source;
+    if (a.manualSession !== undefined) {
+      return !!source?.id && (source.kind === 'roster' || (source.kind === 'trackman' && !!source.team)) &&
+        pen.session === a.manualSession && player.sessions.has(a.manualSession);
+    }
+    return (!source || !!source.id) && !!pen.points && JSON.stringify(a.points) === JSON.stringify(pen.points);
   }
 
   // Editable starting points are separate from the coach's saved library.

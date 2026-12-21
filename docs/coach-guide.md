@@ -133,6 +133,14 @@ thresholds are coaching conventions. A mixed trend can carry a High flag.
    pitchers or **Review email** to check the player-facing text. An assignment
    is a local record. It does not indicate a send, delivery or completion.
 
+For missing or conflicting CSV effort, **Create manual plan** is available
+when the pitcher has a stable roster identity and a single latest outing.
+Choose a saved template yourself or write a custom plan. The app makes no
+recommendation, labels it **Coach observation · No measured trend**, and
+keeps the outing under **Needs review**. Email still requires a separately
+reviewed draft, a verified recipient and consent. A manual plan has no
+measured baseline or follow-up comparison.
+
 Each pitcher has one assignment for the outing across all pitch types. When
 viewing a different pitch, return to the original pitch to review the email,
 or explicitly replace the plan using the new comparison. **Edit plan** and

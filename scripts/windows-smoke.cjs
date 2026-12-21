@@ -305,12 +305,33 @@ async function main() {
       await upload(app,mixed,21);
       await navigate(app,'#nav-overview','overview');
       await navigate(app,'.staff-row','pitchers');
-      await until('partly logged effort stays ungraded and blocks plans',()=>app.js(()=>
+      await until('partly logged effort stays ungraded without auto-suggesting a plan',()=>app.js(()=>
         document.querySelector('#player-review-reason').textContent==='Effort missing on some pitches' &&
         !document.querySelector('#player-plan') &&
         document.querySelector('#past-plans').textContent.includes('Command check') &&
         !document.querySelector('#email-drafts input') &&
         document.querySelector('#pens tr:first-child')?.textContent.includes('89.2 mph')));
+    });
+    await runApp(exe,cleanProfile,async app=>{
+      await until('saved ungraded outing',()=>app.js(()=>
+        document.querySelector('#player-review-reason').textContent==='Effort missing on some pitches'));
+      await app.js(()=>{
+        document.querySelector('#assignment-context button').click();
+        const name=document.querySelector('#assignment-name'),body=document.querySelector('#assignment-body');
+        name.value='Coach check-in';body.value='Meet me at the field.';
+        for(const el of [name,body])el.dispatchEvent(new Event('input'));
+        document.querySelector('#assign-plan').click();
+      });
+      await until('manual assignment and no consent',()=>app.js(()=>
+        document.querySelector('#assigned-plan').textContent.includes('No measured trend') &&
+        document.querySelector('#player-review-status').textContent.includes('Needs review') &&
+        document.querySelector('#assignment-feedback').textContent.includes('No email sent') &&
+        document.querySelector('#email-confirm')?.checked===false));
+    });
+    await runApp(exe,cleanProfile,async app=>{
+      await until('manual assignment restored without a measured grade',()=>app.js(()=>
+        document.querySelector('#assigned-plan').textContent.includes('Coach check-in') &&
+        document.querySelector('#player-review-reason').textContent==='Effort missing on some pitches'));
     });
     console.log('Windows smoke passed: installed app, local roster and plan after relaunch, append, flag, duplicate prevention and backup restore on a clean profile.');
   } finally {

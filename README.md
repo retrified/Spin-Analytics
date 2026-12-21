@@ -29,8 +29,11 @@ notes and pitches across sessions. Without roster saving, they disappear on
 reload. Saved templates are separate. Assigning a plan never sends a message.
 
 Effort comes from the CSV, not from a setting in the report. Missing effort or
-an insufficient baseline stays ungraded. A velocity flag is not an injury
-assessment. The coach chooses the workload.
+an insufficient baseline stays ungraded. When the latest outing has missing
+or conflicting effort, a pitcher with a stable roster ID and one identifiable
+session can still receive a manual plan. Staffline labels it **Coach observation
+· No measured trend**, makes no recommendation, and keeps the outing in
+**Needs review**. The coach chooses the workload.
 
 ## Files and docs
 
