@@ -19,6 +19,11 @@ function row(r) {
      !(r.effort===null||(Number.isInteger(r.effort)&&r.effort>=1&&r.effort<=100)))
     throw Error('Backup has an invalid pitch record.');
   const out=pick(r,['athlete','date','pitch','velo','spin','type','session','effort']);
+  if(r.comparisonExcluded!==undefined){
+    if(r.comparisonExcluded!==true||!r.session.trim()||!r.source?.id||
+       (r.source.kind==='trackman'&&!r.source.team))throw Error('Backup has an invalid comparison exclusion.');
+    out.comparisonExcluded=true;
+  }
   // Keep reconciled effort (including conflicts) from identical pitch reimports.
   if(r.effortValues!==undefined){
     const values=r.effortValues;
@@ -62,11 +67,14 @@ function parse(text) {
   if(typeof text!=='string'||Buffer.byteLength(text)>limit)throw Error('Backup exceeds the size limit.');
   let v;
   try{v=JSON.parse(text)}catch{throw Error('This is not a readable Staffline backup file.')}
-  if(!record(v)||v.format!==format||![1,2].includes(v.version))throw Error('This is not a supported Staffline backup.');
-  return {format,version:v.version,roster:roster(v.roster),plans:plans(v.plans)};
+  if(!record(v)||v.format!==format||![1,2,3].includes(v.version))throw Error('This is not a supported Staffline backup.');
+  const saved=roster(v.roster);
+  if(v.version<3&&saved?.rows.some(r=>r.comparisonExcluded))throw Error('Comparison exclusions require a version 3 backup.');
+  return {format,version:v.version,roster:saved,plans:plans(v.plans)};
 }
 function snapshot(store){
-  return {format,version:2,roster:roster(JSON.parse(store('get',coachKeys[0])??'null')),
+  const saved=roster(JSON.parse(store('get',coachKeys[0])??'null'));
+  return {format,version:saved?.rows.some(r=>r.comparisonExcluded)?3:2,roster:saved,
     plans:plans(JSON.parse(store('get',coachKeys[1])??'[]'))};
 }
 function save(file,data){

@@ -184,6 +184,11 @@ async function main() {
   const next = path.join(temp,'next.csv');
   const mixed = path.join(temp,'mixed.csv');
   const corrected = path.join(temp,'corrected.csv');
+  const net = path.join(temp,'net.csv');
+  const catcher = path.join(temp,'catcher.csv');
+  fixture(net,[['2027-02-01',86]]);
+  fs.writeFileSync(net,fs.readFileSync(net,'utf8').replaceAll(',pen,',',net,'));
+  fixture(catcher,[['2027-02-08',91]]);
   fixture(first,[['2027-01-04',91],['2027-01-11',91]]);
   fixture(next,[['2027-01-18',88]]);
   fixture(corrected,[['2027-01-18',91]]);
@@ -332,6 +337,39 @@ async function main() {
       await until('manual assignment restored without a measured grade',()=>app.js(()=>
         document.querySelector('#assigned-plan').textContent.includes('Coach check-in') &&
         document.querySelector('#player-review-reason').textContent==='Effort missing on some pitches'));
+    });
+    await runApp(exe,cleanProfile,async app=>{
+      await navigate(app,'#nav-data','data');
+      await upload(app,net,26);
+      await navigate(app,'#nav-overview','overview');
+      await navigate(app,'.staff-row','pitchers');
+      await until('net example triggers High until reviewed',()=>app.js(()=>
+        document.querySelector('#player-review-status').textContent.includes('High velocity flag')));
+      await app.js(()=>{
+        window.confirm=()=>true;
+        document.querySelector('#outing-comparison-control button').click();
+      });
+      await until('excluded outing keeps raw readings without auto plan',()=>app.js(()=>
+        document.querySelector('#player-review-reason').textContent==='Excluded from comparisons' &&
+        document.querySelector('#comparison').textContent.includes('86.0 mph') &&
+        document.querySelector('#raw-history-note').hidden===false &&
+        !document.querySelector('#coach-read')));
+    });
+    const exclusionBackup=backup.snapshot(makeStore(path.join(cleanProfile,'staffline-data')));
+    assert.equal(exclusionBackup.version,3);
+    const excludedProfile=path.join(temp,'excluded-profile');
+    backup.restore(makeStore(path.join(excludedProfile,'staffline-data')),backup.parse(JSON.stringify(exclusionBackup)));
+    await runApp(exe,excludedProfile,async app=>{
+      await until('restored excluded outing',()=>app.js(()=>
+        document.querySelector('#player-review-reason').textContent==='Excluded from comparisons'));
+      await navigate(app,'#nav-data','data');
+      await upload(app,catcher,31);
+      await navigate(app,'#nav-overview','overview');
+      await navigate(app,'.staff-row','pitchers');
+      await until('next catcher outing ignores excluded net and partial effort',()=>app.js(()=>
+        document.querySelector('#player-review-status').textContent.includes('No drop flagged') &&
+        document.querySelector('#player-review-reason').textContent.includes('matches 91.0 mph baseline') &&
+        document.querySelector('#pens').textContent.includes('Excluded from comparisons')));
     });
     console.log('Windows smoke passed: installed app, local roster and plan after relaunch, append, flag, duplicate prevention and backup restore on a clean profile.');
   } finally {

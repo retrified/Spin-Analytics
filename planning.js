@@ -79,7 +79,7 @@ const Planning = (() => {
     for (const s of sessions) counts.set(s.date, (counts.get(s.date) || 0) + 1);
     if (counts.get(a.date) !== 1) return null;
     const next = sessions.find(s => s.date > a.date && s.date >= a.practice &&
-      counts.get(s.date) === 1 && s.n >= 5 && s.effort != null &&
+      !s.excluded && counts.get(s.date) === 1 && s.n >= 5 && s.effort != null &&
       Math.abs(s.effort - source.effort) <= 10);
     return next ? {date:next.date, effort:next.effort, velo:next.velo, delta:next.velo - source.velo} : null;
   }

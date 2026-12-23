@@ -55,6 +55,7 @@
 <section id="latest-review" class="player-review" aria-label="Latest outing">
 <h3>Latest outing</h3><p id="player-review-status" role="status"></p><p id="player-review-reason" class="muted"></p>
 <div id="comparison"></div>
+<div id="outing-comparison-control"></div><p id="outing-comparison-feedback" role="status" class="muted"></p>
 <details id="trend-help" class="secondary"><summary>How this is calculated</summary>
 <p>Each outing needs at least five pitches of this type and the same effort logged on every pitch. The baseline is the median of the last two or three qualifying dates within 10 effort points of this outing. Dates with multiple qualifying sessions are skipped.</p>
 <p>Drops of 0.5, 1.0 and 2.0 mph trigger Mild, Notable and High flags. The last three comparable averages are rising or falling if both steps move at least 0.25 mph in that direction. A range under 0.5 mph is steady. Other patterns are mixed. Calculations use unrounded values.</p>
@@ -62,6 +63,7 @@
 </section>
 <section id="bullpen-review">
 <div class="inbox-heading"><h3>Session history</h3><label>Chart <select id="metric"><option value="velo">Velocity (mph)</option><option value="spin">Spin (rpm)</option></select></label></div>
+<p id="raw-history-note" class="muted" hidden><small>Raw readings include outings excluded from comparisons.</small></p>
 <svg id="chart" viewBox="0 0 380 166" role="img" aria-label="Average by session date"></svg>
 <p id="chart-empty" class="muted" hidden>No readings available for this metric.</p>
 <details id="session-details" class="secondary"><summary>Session numbers</summary>

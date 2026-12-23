@@ -2,6 +2,7 @@ const KEY='spin-analytics-pitcher-tracker-v2';
 const ROSTER_SCHEMA=3;
 const HEADER='athlete,date,pitch,velocity,spin,pitch_type,session,effort_pct';
 const UNTAGGED='__untagged__';
+const EXCLUDED='Excluded from comparisons';
 const SAMPLE=[
 ['Alex Rivera','2027-01-05',[[88,2180],[89,2240],[90,2280]]],['Alex Rivera','2027-01-12',[[89,2240],[90,2290],[91,2330]]],['Alex Rivera','2027-01-19',[[90,2290],[91,2340],[92,2390]]],
 ['Jordan Lee','2027-01-05',[[91,2340],[92,2350],[93,2360]]],['Jordan Lee','2027-01-12',[[90,2310],[91,2340],[92,2360]]],['Jordan Lee','2027-01-19',[[89.5,2300],[90.5,2330],[91.5,2360]]],
@@ -105,7 +106,9 @@ function merge(existing,incoming){
     }
     else flags.push(r.athlete+' '+r.date+', pitch '+r.pitch+': conflicting duplicate. Original kept. Use a corrected CSV for the same pitches, or distinct session IDs for separate bullpens.');
   }
-  return {rows:[...map.values()],count,duplicates,flags};
+  // New pitches appended to an excluded outing inherit its coach-reviewed status.
+  const excluded=new Set(existing.filter(r=>r.comparisonExcluded===true).map(penKey));
+  return {rows:[...map.values()].map(r=>excluded.has(penKey(r))&&!r.comparisonExcluded?{...r,comparisonExcluded:true}:r),count,duplicates,flags};
 }
 // An explicit correction is a field patch, never a roster rebuild. Match only stable IDs.
 const MAX_CORRECTIONS=250;
@@ -157,7 +160,9 @@ const penKey=r=>JSON.stringify([athleteKey(r),r.date,norm(r.session)]);
 function penStats(rows,type){
   const groups=new Map(),byAthlete=new Map();
   for(const r of rows){
-    const k=penKey(r), s=groups.get(k)??{key:k,athlete:athleteKey(r),date:r.date,session:r.session,n:0,velo:0,efforts:new Set(),missingEffort:0};
+    const k=penKey(r), s=groups.get(k)??{key:k,athlete:athleteKey(r),date:r.date,session:r.session,n:0,velo:0,efforts:new Set(),missingEffort:0,excluded:false,exactSession:true};
+    if(r.session!==s.session)s.exactSession=false;
+    if(r.comparisonExcluded===true)s.excluded=true;
     const logged=(r.effortValues??[r.effort]).filter(v=>Number.isInteger(v)&&v>=1&&v<=100);
     if(!logged.length)s.missingEffort++;
     for(const v of logged)s.efforts.add(v);
@@ -178,6 +183,7 @@ function penStats(rows,type){
     sessions.sort((a,b)=>a.date.localeCompare(b.date)||a.session.localeCompare(b.session));
     for(const [i,s] of sessions.entries()){
       const no=label=>{s.flag=label;s.level='muted';s.baseline=null;s.delta=null;s.baselineCount=0};
+      if(s.excluded){no(EXCLUDED);continue}
       if(!type){no('Select one pitch type');continue}
       if(s.conflict){no('Conflicting effort entries');continue}
       if(s.partial){no('Effort missing on some pitches');continue}
@@ -189,7 +195,7 @@ function penStats(rows,type){
         const date=sessions[j].date, candidates=[];
         while(j>=0 && sessions[j].date===date){
           const earlier=sessions[j--];
-          if(earlier.n>=5 && earlier.effort!=null && Math.abs(earlier.effort-s.effort)<=10)candidates.push(earlier);
+          if(!earlier.excluded && earlier.n>=5 && earlier.effort!=null && Math.abs(earlier.effort-s.effort)<=10)candidates.push(earlier);
         }
         if(date<s.date && candidates.length===1)matching.unshift(candidates[0]);
       }
@@ -341,12 +347,15 @@ function render(preferredType){
   $('raw-table').hidden=!$('flag-table').hidden;
   $('latest-review').hidden=!player;
   $('history').replaceChildren(...days.map((d,i)=>{const tr=create('tr');tableRow(tr,[d.date,d.n,mph(d.velo),mph(d.max),rpm(d.spin),signed(i?d.velo-days[i-1].velo:null,mph)]);return tr}));
+  $('raw-history-note').hidden=!rows.some(r=>athleteKey(r)===activePitcher&&r.comparisonExcluded===true);
   chartDays=days;plot(days,$('metric').value);
   $('pens').replaceChildren(...(pens.get(activePitcher)??[]).slice().reverse().map(s=>{
     const tr=create('tr');
     const effort=s.conflict?['Conflicting values','warn']:s.partial?['Partly logged','warn']:s.effort==null?['Not logged','muted']:s.effort+'%';
     tableRow(tr,[s.date+(s.session?' / '+s.session:''),s.n,mph(s.velo),effort]);
-    tableRow(tr,[s.baseline==null?'—':mph(s.baseline)+' ('+s.baselineCount+' dates)',signed(s.delta,mph),[s.flag,s.level+' severity']]);return tr;
+    tableRow(tr,[s.baseline==null?'—':mph(s.baseline)+' ('+s.baselineCount+' dates)',signed(s.delta,mph),[s.flag,s.level+' severity']]);
+    if(s!==player?.pen&&canExclude(player,s))tr.children[0].append(create('br'),exclusionButton(player,s));
+    return tr;
   }));
   renderContacts(identities);
   renderPlanLibrary();
@@ -719,9 +728,36 @@ function updateAssignment(player,record){
   $('assignment-title').focus();
   assignmentMessage(record?'Plan assigned. No email sent.':'Assignment removed.');
 }
+// Only explicit, unambiguous pitcher/date/session groups may be changed.
+function canExclude(player,pen){
+  if(showSample||pending||!player||!pen||!contactEligible(player.identity)||!pen.session||/^\d{4}-\d{2}-\d{2}[T ]/.test(pen.session))return false;
+  return pen.exactSession&&pen.athlete===player.key;
+}
+function exclusionButton(player,pen){
+  const b=action(pen.excluded?'Include in comparisons':'Exclude from comparisons',()=>changeExclusion(player,pen),'quiet');
+  b.setAttribute('aria-label',b.textContent+' · '+pen.date+' / '+pen.session);
+  return b;
+}
+function changeExclusion(player,pen){
+  if(!review.includes(player)||activePitcher!==player.key||!player.sessionsForPitch.includes(pen)||!canExclude(player,pen)||!canDiscardEdits())return;
+  const label=player.name+' · '+pen.date+' / '+pen.session;
+  if(!confirm((pen.excluded?'Include':'Exclude')+' '+label+'? '+(pen.excluded?'This outing becomes eligible for grading again.':'Keep every pitch in history, but omit this outing from velocity flags, baselines and plan follow-up.')))return;
+  const previous=realRows;
+  realRows=realRows.map(r=>{
+    if(penKey(r)!==pen.key)return r;
+    const next={...r};
+    if(pen.excluded)delete next.comparisonExcluded;else next.comparisonExcluded=true;
+    return next;
+  });
+  if($('remember').checked&&!persist()){
+    realRows=previous;render();$('outing-comparison-feedback').textContent='Change not saved. The previous comparison setting was kept.';return;
+  }
+  resetCorrections();clearDraft();render();
+  $('outing-comparison-feedback').textContent=(pen.excluded?'Outing included.':'Outing excluded; raw pitches kept.')+($('remember').checked?' Saved.':' Session only.');
+}
 function manualEligible(player){
   return !!player?.pen && contactEligible(player.identity) &&
-    ['Effort not logged','Effort missing on some pitches','Conflicting effort entries'].includes(player.reason);
+    [EXCLUDED,'Effort not logged','Effort missing on some pitches','Conflicting effort entries'].includes(player.reason);
 }
 function startEditor(player,existing){
   const manual=existing?existing.manualSession!==undefined:!player.tier;
@@ -878,12 +914,15 @@ function renderPlayer(player,pen){
   const title=$('assignment-title'),state=$('assignment-state');
   choice.replaceChildren();saved.replaceChildren();context.replaceChildren();
   assignmentMessage('');
+  $('outing-comparison-feedback').textContent='';
   $('assignment-panel').hidden=!player||pending;
   status.textContent=player?[player.date,player.reason?'Needs review':player.tier==='No flag'?'No drop flagged':player.tier+' velocity flag'].join(' · '):'';
   status.className=player?.reason?'warn':player?.tier==='No flag'?'muted':pen?.level;
   reason.textContent=player?.reason??(player&&pen?.baseline!=null?
     mph(pen.velo)+' at '+pen.effort+'% effort · '+(Math.abs(pen.delta)<.05?'matches ':mph(Math.abs(pen.delta))+(pen.delta<0?' below ':' above '))+mph(pen.baseline)+' baseline.':'');
   renderComparison(player,pen);
+  const scope=$('outing-comparison-control');scope.replaceChildren();
+  if(canExclude(player,pen))scope.append(exclusionButton(player,pen));
   renderPlanHistory(player);
   title.textContent='Practice plan';state.textContent='';
   if(player&&!pending){

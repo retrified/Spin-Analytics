@@ -47,7 +47,7 @@ test('Malformed backups and failed staged replaces leave both saved files unchan
     const store=makeStore(dir), rawRoster=JSON.stringify(fixture), rawPlans=JSON.stringify(plan);
     store('set',roster,rawRoster);store('set',plans,rawPlans);
     const snapshot=backup.snapshot(store);
-    for(const bad of ['{', JSON.stringify({...snapshot,version:3}),
+    for(const bad of ['{', JSON.stringify({...snapshot,version:4}),
       JSON.stringify({...snapshot,roster:{...snapshot.roster,rows:[{...fixture.rows[0],date:'2027-02-30'}]}}),
       JSON.stringify({...snapshot,plans:[plan[0],plan[0]]})]){
       assert.throws(()=>backup.restore(store,backup.parse(bad)));

@@ -35,6 +35,19 @@ session can still receive a manual plan. Staffline labels it **Coach observation
 · No measured trend**, makes no recommendation, and keeps the outing in
 **Needs review**. The coach chooses the workload.
 
+**Different throwing setups:** If a coach verifies that a net pitch-design
+outing should not be compared with catcher bullpens, use **Exclude from
+comparisons** in the latest outing or in Session numbers for an earlier
+outing. This requires an unambiguous stable pitcher ID and named session.
+The choice affects every pitch type in that exact outing. Raw pitches stay
+visible, but the outing receives no measured flag, contributes no baseline,
+and cannot be a measured plan follow-up. Coaches may still assign a manual
+plan. Include it again to undo the choice. Staffline never guesses the setup
+from speed or a session label. Saving the roster preserves the exclusion,
+including through CSV corrections and appending pitches. Backups with
+excluded outings require version 3; retain a pre-update backup and do not
+open a modified roster in an older Staffline build.
+
 ## Files and docs
 
 - [Coach guide](docs/coach-guide.md): CSV details, flags, email setup, and recovery.
