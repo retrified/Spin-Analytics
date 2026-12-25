@@ -1,15 +1,17 @@
 STAFFLINE  |  QUICK START
 
-Windows preview: open Staffline.
-Browser: extract the whole download, then open Pitcher_Tracker.html.
+Windows preview — open Staffline.
+Browser — extract the complete ZIP, then open Pitcher_Tracker.html.
 
-1. Choose Import CSV, or try the sample data from an empty staff.
-2. Pick a pitch type and open a pitcher to check their latest outing.
-3. Choose a practice plan and review the email right there. Nothing sends
-   by itself. Manage reusable plans in Practice plans.
-4. Use Settings for import options, roster emails, local storage and backups.
+1. Choose Try sample data. Open Jordan Lee to compare three outings at
+   similar effort. Try Alex Rivera for a rising trend.
+2. Choose your read of the trend. Use an editable starter, a saved template
+   or Custom plan. Tailor the instructions and select Assign plan.
+3. Choose Review email to see exactly what the player would receive.
+   Sample assignments disappear when you exit. No sample email is sent.
+4. For your team, turn on roster saving in Settings on a trusted device
+   before importing session CSVs. Use Needs plan to work through the staff.
+   Save reusable templates under Practice plans.
 
-Perceived effort comes from effort_pct in the CSV. If it's missing,
-Staffline can show velocity trends but won't grade the outing.
-
-See docs/coach-guide.md for CSV fields, TrackMan units, and email setup.
+Effort comes from effort_pct on each pitch. Missing data stays ungraded.
+See docs/coach-guide.md for CSV fields, trend rules, backups and email.

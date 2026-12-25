@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const {spawn} = require('node:child_process');
+const {spawn, spawnSync} = require('node:child_process');
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
@@ -126,6 +126,170 @@ async function navigate(app,id,view) {
   },view));
 }
 
+// Only capture the built-in fictional roster on a new, isolated Windows profile.
+async function checkSampleViews(app) {
+  const out=path.resolve('dist','sample-views');
+  fs.mkdirSync(out,{recursive:true});
+  async function capture(name,width,height){
+    await app.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+    await until('layout fits '+name,()=>app.js(w=>
+      window.innerWidth===w && document.documentElement.scrollWidth<=w &&
+      !document.querySelector('#workspace-state').hidden,width));
+    const shot=await app.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,
+      clip:{x:0,y:0,width,height,scale:1}});
+    fs.writeFileSync(path.join(out,name+'.png'),Buffer.from(shot.data,'base64'));
+  }
+  await app.js(()=>document.querySelector('#sample').click());
+  await until('sample roster',()=>app.js(()=>document.querySelectorAll('.staff-row').length===3));
+  await app.js(()=>{
+    const filter=document.querySelector('#trend-filter');
+    filter.value='Rising';
+    filter.dispatchEvent(new Event('change'));
+  });
+  await until('trend filter selects only the rising example',()=>app.js(()=>
+    document.querySelectorAll('.staff-row').length===1 &&
+    document.querySelector('.staff-row').textContent.includes('Alex Rivera')));
+  await app.js(()=>document.querySelector('#clear-filter').click());
+  await capture('staff',1200,800);
+  await capture('staff-small',375,900);
+  await navigate(app,'.staff-row','pitchers');
+  await until('sample comparison and assignment controls',()=>app.js(()=>
+    document.querySelector('#heading-pitchers').textContent==='Jordan Lee' &&
+    document.querySelector('#coach-read')?.value==='Falling'));
+  assert.deepEqual(await app.js(()=>Array.from(document.querySelectorAll('#chart text'),t=>t.textContent).slice(3)),
+    ['Jan 5','Jan 12','Jan 19','Jan 26']);
+  await capture('pitcher-small',375,1640);
+  await capture('pitcher',1200,900);
+  await app.js(()=>document.querySelector('#assign-plan').click());
+  await until('sample assignment never offers a live recipient',()=>app.js(()=>
+    document.querySelector('#assigned-plan').textContent.includes('Check-in and review') &&
+    !document.querySelector('#email-address')));
+  await app.js(()=>document.querySelector('#next-player').click());
+  await until('next eligible pitcher',()=>app.js(()=>
+    document.querySelector('#heading-pitchers').textContent==='Alex Rivera' &&
+    document.querySelector('#coach-read')?.value==='Rising'));
+  await navigate(app,'#nav-overview','overview');
+  await capture('assigned',1200,800);
+  await app.send('Emulation.clearDeviceMetricsOverride');
+  await app.js(()=>document.querySelector('#real').click());
+  await until('clean roster after sample',()=>app.js(()=>!document.querySelector('.staff-row')));
+}
+
+// Exercise the actual prior installer and then upgrade it in place, using only
+// a fictional roster in an isolated app profile. The pinned baseline is built
+// from source in CI so this check does not rely on a retiring artifact.
+async function checkUpgrade(oldSetup,newSetup,baselineSource,installDir) {
+  for(const file of [oldSetup,newSetup]) assert.ok(fs.existsSync(file),file);
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'staffline-upgrade-'));
+  const install=path.resolve(installDir),profile=path.join(temp,'profile');
+  const exe=path.join(install,'Staffline.exe'),first=path.join(temp,'first.csv'), next=path.join(temp,'next.csv');
+  const dataDir=path.join(profile,'staffline-data');
+  const oldBackup=require(path.resolve(baselineSource,'desktop/backup.cjs'));
+  const oldStore=require(path.resolve(baselineSource,'desktop/store.cjs'));
+  const backup=require('../desktop/backup.cjs');
+  const {makeStore}=require('../desktop/store.cjs');
+  const before=oldStore.makeStore(dataDir);
+  const read=(store,key)=>JSON.parse(store('get',key));
+  const [rosterKey,planKey]=oldStore.coachKeys;
+  function installVersion(setup){
+    const result=spawnSync(path.resolve(setup),['/S','/D='+install],{stdio:'inherit',timeout:120000,windowsHide:true});
+    assert.ifError(result.error);
+    assert.equal(result.status,0,'Installer must complete successfully');
+    assert.ok(fs.existsSync(exe),'Expected installed executable');
+  }
+  fixture(first,[['2027-01-04',91],['2027-01-11',91]]);
+  fixture(next,[['2027-01-18',88]]);
+  try{
+    installVersion(oldSetup);
+    await runApp(exe,profile,async app=>{
+      assert.equal(await app.js(()=>!!document.querySelector('#plan-trend')),false,'Expected 0.1.6 editor');
+      await navigate(app,'#nav-plans','plans');
+      await app.js(()=>{
+        document.querySelector('#plan-tier').value='High';
+        document.querySelector('#plan-name').value='Prior-version template';
+        document.querySelector('#plan-body').value='Synthetic coach instructions.';
+        document.querySelector('#plan-form').requestSubmit();
+      });
+      await until('old plan saved',()=>app.js(()=>document.querySelector('#plan-library').textContent.includes('Prior-version template')));
+      await navigate(app,'#nav-data','data');
+      await app.js(()=>document.querySelector('#remember').click());
+      await upload(app,first,10);
+      await app.js(()=>{
+        document.querySelector('#contact-section details').open=true;
+        document.querySelector('#contact-address').value='upgrade@example.test';
+        document.querySelector('#contact-consent').checked=true;
+        document.querySelector('#contact-form').requestSubmit();
+      });
+      await until('old contact saved',()=>app.js(()=>document.querySelector('#contact-status').textContent.includes('Saved on this PC only.')));
+    });
+    const savedRoster=read(before,rosterKey),savedPlans=read(before,planKey);
+    assert.equal(savedRoster.rows.length,10);
+    assert.equal(savedRoster.contacts.length,1);
+    assert.equal(savedRoster.contacts[0][1].email,'upgrade@example.test');
+    assert.equal(savedPlans[0].name,'Prior-version template');
+    const portable=oldBackup.snapshot(before);
+    assert.equal(portable.version,1);
+    assert.equal(portable.roster.contacts.length,0);
+    const v1File=path.join(temp,'before-upgrade.staffline-backup');
+    oldBackup.save(v1File,portable);
+    installVersion(newSetup);
+    const after=makeStore(dataDir);
+    await runApp(exe,profile,async app=>{
+      await until('new version loads the real prior roster and plans',()=>app.js(()=>
+        !!document.querySelector('#plan-trend') &&
+        document.querySelector('#import').textContent.includes('Saved roster loaded. 10 usable pitches') &&
+        document.querySelector('#plan-library').textContent.includes('Prior-version template')));
+      await navigate(app,'#nav-data','data');
+      await app.js(()=>{
+        document.querySelector('#desktop-backup').open=true;
+        document.querySelector('#contact-section details').open=true;
+      });
+      assert.match(await app.js(()=>document.querySelector('#backup-version-warning').textContent),/Do not downgrade/);
+      assert.equal(await app.js(()=>document.querySelector('#contact-address').value),'upgrade@example.test');
+      assert.equal(await app.js(()=>document.querySelector('#contact-consent').checked),false);
+      assert.deepEqual(read(after,rosterKey),savedRoster,'Upgrade must not rewrite old data on open');
+      assert.deepEqual(read(after,planKey),savedPlans);
+      await upload(app,first,10);
+      await until('prior pitches still deduplicate',()=>app.js(()=>document.querySelector('#import').textContent.includes('10 identical duplicates skipped')));
+      await upload(app,next,15);
+      await navigate(app,'#nav-overview','overview');
+      await navigate(app,'.staff-row','pitchers');
+      await until('prior baselines and template give expected comparison',()=>app.js(()=>
+        document.querySelector('#player-review-status').textContent.includes('High velocity flag') &&
+        document.querySelector('#assignment-body')?.value==='Synthetic coach instructions.'));
+      await app.js(()=>{document.querySelector('#assign-plan').click();document.querySelector('#share-plan').open=true});
+      await until('saved recipient prefilled without consent',()=>app.js(()=>
+        document.querySelector('#assigned-plan').textContent.includes('Prior-version template') &&
+        document.querySelector('#email-drafts input[type=email]')?.value==='upgrade@example.test' &&
+        document.querySelector('#email-drafts input[type=checkbox]')?.checked===false));
+    });
+    const upgradedRoster=read(after,rosterKey);
+    assert.deepEqual(upgradedRoster.contacts,savedRoster.contacts);
+    assert.equal(upgradedRoster.rows.length,15);
+    assert.equal(upgradedRoster.assignments.length,1);
+    const upgradedBackup=backup.snapshot(after);
+    assert.equal(upgradedBackup.version,2);
+    assert.equal(upgradedBackup.roster.contacts.length,0);
+    assert.throws(()=>oldBackup.parse(JSON.stringify(upgradedBackup)),/supported Staffline backup/);
+    await runApp(exe,profile,async app=>{
+      await until('upgraded assignment preserved after restart',()=>app.js(()=>
+        document.querySelector('#assigned-plan').textContent.includes('Prior-version template')));
+    });
+    const restoredProfile=path.join(temp,'restored-v1');
+    const restoredStore=makeStore(path.join(restoredProfile,'staffline-data'));
+    backup.restore(restoredStore,backup.load(v1File));
+    await runApp(exe,restoredProfile,async app=>{
+      await until('prior portable backup opens without real contact information',()=>app.js(()=>
+        document.querySelector('#import').textContent.includes('Saved roster loaded. 10 usable pitches') &&
+        document.querySelector('#plan-library').textContent.includes('Prior-version template')));
+      await navigate(app,'#nav-data','data');
+      assert.equal(await app.js(()=>document.querySelector('#contact-address').value),'');
+      assert.equal(await app.js(()=>document.querySelector('#contact-consent').checked),false);
+    });
+    console.log('0.1.6 installer upgrade passed: same profile, prior rows, contacts, template, assignment after restart, and contact-free version 1 backup restore.');
+  }finally{fs.rmSync(temp,{recursive:true,force:true,maxRetries:5})}
+}
+
 async function main() {
   const exe = path.resolve(process.argv[2]);
   assert.ok(fs.existsSync(exe), 'Installed Staffline.exe not found');
@@ -135,6 +299,11 @@ async function main() {
   const next = path.join(temp,'next.csv');
   const mixed = path.join(temp,'mixed.csv');
   const corrected = path.join(temp,'corrected.csv');
+  const net = path.join(temp,'net.csv');
+  const catcher = path.join(temp,'catcher.csv');
+  fixture(net,[['2027-02-01',86]]);
+  fs.writeFileSync(net,fs.readFileSync(net,'utf8').replaceAll(',pen,',',net,'));
+  fixture(catcher,[['2027-02-08',91]]);
   fixture(first,[['2027-01-04',91],['2027-01-11',91]]);
   fixture(next,[['2027-01-18',88]]);
   fixture(corrected,[['2027-01-18',91]]);
@@ -146,9 +315,11 @@ async function main() {
       await until('default overview and loaded stylesheet',()=>app.js(()=>
         !document.querySelector('#overview').hidden && document.querySelector('#data').hidden &&
         getComputedStyle(document.querySelector('.app-shell')).display==='grid'));
+      await checkSampleViews(app);
       await navigate(app,'#nav-plans','plans');
       await app.js(() => {
         document.querySelector('#plan-tier').value = 'High';
+        document.querySelector('#plan-trend').value = 'Falling';
         document.querySelector('#plan-name').value = 'Synthetic review plan';
         document.querySelector('#plan-body').value = 'Review the next session together.';
         document.querySelector('#plan-form').requestSubmit();
@@ -168,9 +339,19 @@ async function main() {
         document.querySelector('#inbox-cards').textContent.includes('High flag')));
       await navigate(app,'.staff-row','pitchers');
       await app.js(() => {
-        const select=document.querySelector('#player-plan');
-        select.value=[...select.options].find(o=>o.textContent==='Synthetic review plan').value;
-        select.dispatchEvent(new Event('change',{bubbles:true}));
+        const read=document.querySelector('#coach-read');
+        read.value='Falling';
+        read.dispatchEvent(new Event('change',{bubbles:true}));
+      });
+      await until('matched plan and separate coach read',()=>app.js(()=>
+        document.querySelector('#assignment-body')?.value==='Review the next session together.' &&
+        document.querySelector('#comparison').textContent.includes('Mixed') &&
+        !document.querySelector('#email-drafts input')));
+      await app.js(()=>{
+        document.querySelector('#practice-date').value='2027-01-19';
+        document.querySelector('#private-note').value='Staff only';
+        document.querySelector('#assign-plan').click();
+        document.querySelector('#share-plan').open=true;
       });
       await app.js(() => {
         const email = document.querySelector('#email-drafts input[type=email]');
@@ -181,8 +362,16 @@ async function main() {
       await until('draft without sending', () => app.js(() => {
         const drafts = document.querySelector('#email-drafts');
         return drafts.querySelector('textarea')?.value.includes('Review the next session together.') &&
+          drafts.querySelector('textarea').value.includes('2027-01-19') &&
+          !drafts.querySelector('textarea').value.includes('Staff only') &&
           !!drafts.querySelector('a[href^="mailto:pitcher@example.test?subject="]:not([hidden])');
       }));
+    });
+    await runApp(exe, profile, async app=>{
+      await until('assignment restored after restart',()=>app.js(()=>
+        document.querySelector('#inbox-cards').textContent.includes('Synthetic review plan') &&
+        document.querySelector('#assigned-plan').textContent.includes('Staff only') &&
+        !document.querySelector('#email-confirm')?.checked));
       await navigate(app,'#nav-data','data');
       await upload(app,next,15);
       await until('duplicate pitches skipped', () => app.js(() =>
@@ -208,6 +397,13 @@ async function main() {
         document.querySelector('#roster-save-status').textContent.includes('15 usable pitches')));
       await navigate(app,'#nav-overview','overview');
       assert.match(await app.js(()=>document.querySelector('#inbox-cards').textContent),/No drop flagged/);
+      await navigate(app,'.staff-row','pitchers');
+      await until('correction retires outdated assignment and email',()=>app.js(()=>
+        document.querySelector('#past-plans').textContent.includes('Synthetic review plan') &&
+        !document.querySelector('#email-drafts input') &&
+        document.querySelector('#coach-read')?.value==='Steady'));
+      await app.js(()=>document.querySelector('#assign-plan').click());
+      await until('fresh assignment',()=>app.js(()=>document.querySelector('#assigned-plan').textContent.includes('Command check')));
     });
     const backup = require('../desktop/backup.cjs');
     const {makeStore} = require('../desktop/store.cjs');
@@ -219,6 +415,7 @@ async function main() {
       await until('restored pitches and plan on a clean Windows profile',()=>app.js(()=>
         document.querySelector('#import').textContent.includes('Saved roster loaded. 15 usable pitches') &&
         document.querySelector('#plan-library').textContent.includes('Synthetic review plan') &&
+        document.querySelector('#assigned-plan').textContent.includes('Command check') &&
         !document.querySelector('#desktop-backup').hidden));
       await navigate(app,'#nav-data','data');
       await upload(app,corrected,15);
@@ -228,14 +425,71 @@ async function main() {
       await upload(app,mixed,21);
       await navigate(app,'#nav-overview','overview');
       await navigate(app,'.staff-row','pitchers');
-      await until('partly logged effort stays ungraded and blocks plans',()=>app.js(()=>
+      await until('partly logged effort stays ungraded without auto-suggesting a plan',()=>app.js(()=>
         document.querySelector('#player-review-reason').textContent==='Effort missing on some pitches' &&
         !document.querySelector('#player-plan') &&
+        document.querySelector('#past-plans').textContent.includes('Command check') &&
+        !document.querySelector('#email-drafts input') &&
         document.querySelector('#pens tr:first-child')?.textContent.includes('89.2 mph')));
+    });
+    await runApp(exe,cleanProfile,async app=>{
+      await until('saved ungraded outing',()=>app.js(()=>
+        document.querySelector('#player-review-reason').textContent==='Effort missing on some pitches'));
+      await app.js(()=>{
+        document.querySelector('#assignment-context button').click();
+        const name=document.querySelector('#assignment-name'),body=document.querySelector('#assignment-body');
+        name.value='Coach check-in';body.value='Meet me at the field.';
+        for(const el of [name,body])el.dispatchEvent(new Event('input'));
+        document.querySelector('#assign-plan').click();
+      });
+      await until('manual assignment and no consent',()=>app.js(()=>
+        document.querySelector('#assigned-plan').textContent.includes('No measured trend') &&
+        document.querySelector('#player-review-status').textContent.includes('Needs review') &&
+        document.querySelector('#assignment-feedback').textContent.includes('No email sent') &&
+        document.querySelector('#email-confirm')?.checked===false));
+    });
+    await runApp(exe,cleanProfile,async app=>{
+      await until('manual assignment restored without a measured grade',()=>app.js(()=>
+        document.querySelector('#assigned-plan').textContent.includes('Coach check-in') &&
+        document.querySelector('#player-review-reason').textContent==='Effort missing on some pitches'));
+    });
+    await runApp(exe,cleanProfile,async app=>{
+      await navigate(app,'#nav-data','data');
+      await upload(app,net,26);
+      await navigate(app,'#nav-overview','overview');
+      await navigate(app,'.staff-row','pitchers');
+      await until('net example triggers High until reviewed',()=>app.js(()=>
+        document.querySelector('#player-review-status').textContent.includes('High velocity flag')));
+      await app.js(()=>{
+        window.confirm=()=>true;
+        document.querySelector('#outing-comparison-control button').click();
+      });
+      await until('excluded outing keeps raw readings without auto plan',()=>app.js(()=>
+        document.querySelector('#player-review-reason').textContent==='Excluded from comparisons' &&
+        document.querySelector('#comparison').textContent.includes('86.0 mph') &&
+        document.querySelector('#raw-history-note').hidden===false &&
+        !document.querySelector('#coach-read')));
+    });
+    const exclusionBackup=backup.snapshot(makeStore(path.join(cleanProfile,'staffline-data')));
+    assert.equal(exclusionBackup.version,3);
+    const excludedProfile=path.join(temp,'excluded-profile');
+    backup.restore(makeStore(path.join(excludedProfile,'staffline-data')),backup.parse(JSON.stringify(exclusionBackup)));
+    await runApp(exe,excludedProfile,async app=>{
+      await until('restored excluded outing',()=>app.js(()=>
+        document.querySelector('#player-review-reason').textContent==='Excluded from comparisons'));
+      await navigate(app,'#nav-data','data');
+      await upload(app,catcher,31);
+      await navigate(app,'#nav-overview','overview');
+      await navigate(app,'.staff-row','pitchers');
+      await until('next catcher outing ignores excluded net and partial effort',()=>app.js(()=>
+        document.querySelector('#player-review-status').textContent.includes('No drop flagged') &&
+        document.querySelector('#player-review-reason').textContent.includes('matches 91.0 mph baseline') &&
+        document.querySelector('#pens').textContent.includes('Excluded from comparisons')));
     });
     console.log('Windows smoke passed: installed app, local roster and plan after relaunch, append, flag, duplicate prevention and backup restore on a clean profile.');
   } finally {
     fs.rmSync(temp,{recursive:true,force:true,maxRetries:5});
   }
 }
-main().catch(e => {console.error(e);process.exitCode=1});
+const task=process.argv[2]==='--upgrade'?checkUpgrade(...process.argv.slice(3)):main();
+task.catch(e => {console.error(e);process.exitCode=1});
