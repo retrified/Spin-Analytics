@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const {spawn} = require('node:child_process');
+const {spawn, spawnSync} = require('node:child_process');
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
@@ -173,6 +173,121 @@ async function checkSampleViews(app) {
   await app.send('Emulation.clearDeviceMetricsOverride');
   await app.js(()=>document.querySelector('#real').click());
   await until('clean roster after sample',()=>app.js(()=>!document.querySelector('.staff-row')));
+}
+
+// Exercise the actual prior installer and then upgrade it in place, using only
+// a fictional roster in an isolated app profile. The pinned baseline is built
+// from source in CI so this check does not rely on a retiring artifact.
+async function checkUpgrade(oldSetup,newSetup,baselineSource,installDir) {
+  for(const file of [oldSetup,newSetup]) assert.ok(fs.existsSync(file),file);
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'staffline-upgrade-'));
+  const install=path.resolve(installDir),profile=path.join(temp,'profile');
+  const exe=path.join(install,'Staffline.exe'),first=path.join(temp,'first.csv'), next=path.join(temp,'next.csv');
+  const dataDir=path.join(profile,'staffline-data');
+  const oldBackup=require(path.resolve(baselineSource,'desktop/backup.cjs'));
+  const oldStore=require(path.resolve(baselineSource,'desktop/store.cjs'));
+  const backup=require('../desktop/backup.cjs');
+  const {makeStore}=require('../desktop/store.cjs');
+  const before=oldStore.makeStore(dataDir);
+  const read=(store,key)=>JSON.parse(store('get',key));
+  const [rosterKey,planKey]=oldStore.coachKeys;
+  function installVersion(setup){
+    const result=spawnSync(path.resolve(setup),['/S','/D='+install],{stdio:'inherit',timeout:120000,windowsHide:true});
+    assert.ifError(result.error);
+    assert.equal(result.status,0,'Installer must complete successfully');
+    assert.ok(fs.existsSync(exe),'Expected installed executable');
+  }
+  fixture(first,[['2027-01-04',91],['2027-01-11',91]]);
+  fixture(next,[['2027-01-18',88]]);
+  try{
+    installVersion(oldSetup);
+    await runApp(exe,profile,async app=>{
+      assert.equal(await app.js(()=>!!document.querySelector('#plan-trend')),false,'Expected 0.1.6 editor');
+      await navigate(app,'#nav-plans','plans');
+      await app.js(()=>{
+        document.querySelector('#plan-tier').value='High';
+        document.querySelector('#plan-name').value='Prior-version template';
+        document.querySelector('#plan-body').value='Synthetic coach instructions.';
+        document.querySelector('#plan-form').requestSubmit();
+      });
+      await until('old plan saved',()=>app.js(()=>document.querySelector('#plan-library').textContent.includes('Prior-version template')));
+      await navigate(app,'#nav-data','data');
+      await app.js(()=>document.querySelector('#remember').click());
+      await upload(app,first,10);
+      await app.js(()=>{
+        document.querySelector('#contact-section details').open=true;
+        document.querySelector('#contact-address').value='upgrade@example.test';
+        document.querySelector('#contact-consent').checked=true;
+        document.querySelector('#contact-form').requestSubmit();
+      });
+      await until('old contact saved',()=>app.js(()=>document.querySelector('#contact-status').textContent.includes('Saved on this PC only.')));
+    });
+    const savedRoster=read(before,rosterKey),savedPlans=read(before,planKey);
+    assert.equal(savedRoster.rows.length,10);
+    assert.equal(savedRoster.contacts.length,1);
+    assert.equal(savedRoster.contacts[0][1].email,'upgrade@example.test');
+    assert.equal(savedPlans[0].name,'Prior-version template');
+    const portable=oldBackup.snapshot(before);
+    assert.equal(portable.version,1);
+    assert.equal(portable.roster.contacts.length,0);
+    const v1File=path.join(temp,'before-upgrade.staffline-backup');
+    oldBackup.save(v1File,portable);
+    installVersion(newSetup);
+    const after=makeStore(dataDir);
+    await runApp(exe,profile,async app=>{
+      await until('new version loads the real prior roster and plans',()=>app.js(()=>
+        !!document.querySelector('#plan-trend') &&
+        document.querySelector('#import').textContent.includes('Saved roster loaded. 10 usable pitches') &&
+        document.querySelector('#plan-library').textContent.includes('Prior-version template')));
+      await navigate(app,'#nav-data','data');
+      await app.js(()=>{
+        document.querySelector('#desktop-backup').open=true;
+        document.querySelector('#contact-section details').open=true;
+      });
+      assert.match(await app.js(()=>document.querySelector('#backup-version-warning').textContent),/Do not downgrade/);
+      assert.equal(await app.js(()=>document.querySelector('#contact-address').value),'upgrade@example.test');
+      assert.equal(await app.js(()=>document.querySelector('#contact-consent').checked),false);
+      assert.deepEqual(read(after,rosterKey),savedRoster,'Upgrade must not rewrite old data on open');
+      assert.deepEqual(read(after,planKey),savedPlans);
+      await upload(app,first,10);
+      await until('prior pitches still deduplicate',()=>app.js(()=>document.querySelector('#import').textContent.includes('10 identical duplicates skipped')));
+      await upload(app,next,15);
+      await navigate(app,'#nav-overview','overview');
+      await navigate(app,'.staff-row','pitchers');
+      await until('prior baselines and template give expected comparison',()=>app.js(()=>
+        document.querySelector('#player-review-status').textContent.includes('High velocity flag') &&
+        document.querySelector('#assignment-body')?.value==='Synthetic coach instructions.'));
+      await app.js(()=>{document.querySelector('#assign-plan').click();document.querySelector('#share-plan').open=true});
+      await until('saved recipient prefilled without consent',()=>app.js(()=>
+        document.querySelector('#assigned-plan').textContent.includes('Prior-version template') &&
+        document.querySelector('#email-drafts input[type=email]')?.value==='upgrade@example.test' &&
+        document.querySelector('#email-drafts input[type=checkbox]')?.checked===false));
+    });
+    const upgradedRoster=read(after,rosterKey);
+    assert.deepEqual(upgradedRoster.contacts,savedRoster.contacts);
+    assert.equal(upgradedRoster.rows.length,15);
+    assert.equal(upgradedRoster.assignments.length,1);
+    const upgradedBackup=backup.snapshot(after);
+    assert.equal(upgradedBackup.version,2);
+    assert.equal(upgradedBackup.roster.contacts.length,0);
+    assert.throws(()=>oldBackup.parse(JSON.stringify(upgradedBackup)),/supported Staffline backup/);
+    await runApp(exe,profile,async app=>{
+      await until('upgraded assignment preserved after restart',()=>app.js(()=>
+        document.querySelector('#assigned-plan').textContent.includes('Prior-version template')));
+    });
+    const restoredProfile=path.join(temp,'restored-v1');
+    const restoredStore=makeStore(path.join(restoredProfile,'staffline-data'));
+    backup.restore(restoredStore,backup.load(v1File));
+    await runApp(exe,restoredProfile,async app=>{
+      await until('prior portable backup opens without real contact information',()=>app.js(()=>
+        document.querySelector('#import').textContent.includes('Saved roster loaded. 10 usable pitches') &&
+        document.querySelector('#plan-library').textContent.includes('Prior-version template')));
+      await navigate(app,'#nav-data','data');
+      assert.equal(await app.js(()=>document.querySelector('#contact-address').value),'');
+      assert.equal(await app.js(()=>document.querySelector('#contact-consent').checked),false);
+    });
+    console.log('0.1.6 installer upgrade passed: same profile, prior rows, contacts, template, assignment after restart, and contact-free version 1 backup restore.');
+  }finally{fs.rmSync(temp,{recursive:true,force:true,maxRetries:5})}
 }
 
 async function main() {
@@ -376,4 +491,5 @@ async function main() {
     fs.rmSync(temp,{recursive:true,force:true,maxRetries:5});
   }
 }
-main().catch(e => {console.error(e);process.exitCode=1});
+const task=process.argv[2]==='--upgrade'?checkUpgrade(...process.argv.slice(3)):main();
+task.catch(e => {console.error(e);process.exitCode=1});

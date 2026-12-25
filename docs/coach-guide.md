@@ -262,8 +262,12 @@ sending live mail.
 
 Open **Settings → Local storage → Backup and restore**. **Save backup** saves a
 `.staffline-backup` file with your roster, pitch history, assignments, coach notes and templates.
-Keep it private. Version 0.2 reads both older version 1 backups and new
-version 2 files. Older builds cannot restore version 2 backups.
+Keep it private. Version 0.2 reads older version 1 backups and new version 2 or 3 files.
+Version 3 stores excluded outings. Older builds cannot restore new backup formats
+and may ignore newer fields if they load the same live roster. Before upgrading,
+keep a backup from the old build and the original CSVs. Do not downgrade a modified
+roster. In-place upgrades carry saved contacts on the same Windows profile;
+portable backups intentionally omit them.
 It does not contain saved roster emails, the private test player, mail history,
 or Gmail credentials. Save any unsaved imports or plan edits first.
 
