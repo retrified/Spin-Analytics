@@ -183,9 +183,7 @@ if the email app cannot open.
 
 ### Saved roster emails
 
-On a trusted device, turn on roster saving under **Settings**, then
-open **Roster emails**. Select a player by ID, confirm
-their identity, email and opt-in, then save. Use the same entry to update the
+On a trusted device, turn on roster saving under **Settings**. From a player’s assigned plan, open **Review email**, verify the player’s identity and address and confirm opt-in, then choose **Save email for future plans**. You remain on the player’s plan; saving never sends an email and you must reconfirm before sharing it. To change a saved address, edit the field and use **Update saved email**. You can also manage contacts in **Settings → Roster emails** by stable player ID. Use the same entry to update the
 address, or **Remove saved email** to delete it. Saved emails don't sync, and
 clearing the roster or turning off Remember removes them from this browser.
 

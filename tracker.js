@@ -1064,18 +1064,24 @@ function renderContacts(identities){
 }
 $('contact-player').addEventListener('change',()=>{refreshContactForm();$('contact-status').textContent=''});
 $('contact-address').addEventListener('input',()=>{$('contact-consent').checked=false});
+// The Settings form and the assigned-plan email use the same verified contact path.
+function saveRosterContact(key,value,consent){
+  const player=rosterIdentity(realRows).get(key);
+  const email=singleMailbox(value);
+  if(pending||showSample||!$('remember').checked||!savedSnapshot||!contactEligible(player))return 'This player isn’t eligible for a saved email.';
+  if(!email||!consent)return 'Enter one address and confirm the player’s identity and opt-in.';
+  if([...savedContacts].some(([other,p])=>other!==key&&p.email.toLowerCase()===email.toLowerCase()))return 'That address is already saved for another roster player.';
+  if(savedContacts.size>=500&&!savedContacts.has(key))return 'Remove an existing saved email before adding another.';
+  const next=new Map(savedContacts);next.set(key,{name:player.name,email});
+  if(!persist(next))return 'Email wasn’t saved. Check local storage or reload the tracker.';
+  emailEntries.delete(key);
+  return null;
+}
 $('contact-form').addEventListener('submit',e=>{
   e.preventDefault();
-  const note=m=>{$('contact-status').textContent=m};
-  const player=rosterIdentity(realRows).get($('contact-player').value);
-  const email=singleMailbox($('contact-address').value);
-  if(pending||showSample||!$('remember').checked||!savedSnapshot||!contactEligible(player))return note('This player isn’t eligible for a saved email.');
-  if(!email||!$('contact-consent').checked)return note('Enter one address and confirm the player’s identity and opt-in.');
-  if([...savedContacts].some(([key,p])=>key!==player.key&&p.email.toLowerCase()===email.toLowerCase()))return note('That address is already saved for another roster player.');
-  if(savedContacts.size>=500&&!savedContacts.has(player.key))return note('Remove an existing saved email before adding another.');
-  const next=new Map(savedContacts);next.set(player.key,{name:player.name,email});
-  if(!persist(next))return note('Email wasn’t saved. Check browser storage or reload the tracker.');
-  emailEntries.delete(player.key);render();note(desktop?'Saved on this PC only.':'Saved on this browser only.');
+  const error=saveRosterContact($('contact-player').value,$('contact-address').value,$('contact-consent').checked);
+  if(error){$('contact-status').textContent=error;return}
+  render();$('contact-status').textContent=desktop?'Saved on this PC only.':'Saved on this browser only.';
 });
 
 
@@ -1179,6 +1185,13 @@ function renderEmailDraft(player,plan){
     const previewLabel=create('label','Email text'),preview=create('textarea');
     const actions=create('div','','bar'),link=create('a','Open email draft','email-link'),copy=create('button','Copy text');
     const status=create('p','','muted');
+    const saveContact=create('button','Save email for future plans','quiet');
+    saveContact.type='button';
+    saveContact.id='email-save-contact';
+    const contactFeedback=create('p','','muted');
+    contactFeedback.setAttribute('role','status');
+    contactFeedback.id='email-contact-feedback';
+    contactFeedback.hidden=true;
     const direct=desktop?.sendMail?create('button','Review and send email'):null;
     let sending=false;
     status.setAttribute('role','status');
@@ -1193,7 +1206,7 @@ function renderEmailDraft(player,plan){
     const session=emailEntries.get(player.key);
     const value=session?.edited?session:{address:fromSaved?.email??'',approved:!!fromSaved&&session?.address===fromSaved.email&&!!session.approved};
     address.value=value.address;approved.checked=value.approved;
-    consentLabel.append(approved,create('span','I verified this address and the player agreed to receive practice plans.'));
+    consentLabel.append(approved,create('span','I verified this player’s identity and email address, and they agreed to receive practice plans.'));
     preview.readOnly=true;preview.rows=4;preview.value=body;
     copy.type='button';copy.addEventListener('click',async()=>{
       try{await navigator.clipboard.writeText(body);status.textContent='Email text copied.'}
@@ -1201,6 +1214,10 @@ function renderEmailDraft(player,plan){
     });
     const update=()=>{
       const valid=singleMailbox(address.value),url=valid&&approved.checked?emailDraftLink(valid,body):null;
+      const stored=matchedContact(player.identity);
+      saveContact.hidden=!contactEligible(player.identity)||!$('remember').checked||!savedSnapshot||stored?.email===valid;
+      saveContact.disabled=!valid||!approved.checked||sending;
+      saveContact.textContent=stored?'Update saved email':'Save email for future plans';
       approved.disabled=!valid;
       if(direct)direct.disabled=sending||!valid||!approved.checked;
       link.hidden=!url;
@@ -1212,13 +1229,25 @@ function renderEmailDraft(player,plan){
         'Review the recipient and text in your email app, then send it there.';
     };
     address.addEventListener('input',()=>{
-      approved.checked=false;usesSaved=false;
+      approved.checked=false;usesSaved=false;contactFeedback.textContent='';contactFeedback.hidden=true;
       emailEntries.set(player.key,{address:address.value,approved:false,edited:true});
       update();
     });
     approved.addEventListener('change',()=>{
       emailEntries.set(player.key,{address:address.value,approved:approved.checked,edited:!usesSaved});
       update();
+    });
+    saveContact.addEventListener('click',()=>{
+      if(saveContact.hidden||saveContact.disabled||!review.includes(player)||activePitcher!==player.key)return;
+      const old=matchedContact(player.identity),email=singleMailbox(address.value);
+      if(old&&old.email!==email&&!confirm('Replace the saved email for '+player.label+'? Future plans will prefill the new address.'))return;
+      const error=saveRosterContact(player.key,address.value,approved.checked);
+      contactFeedback.className=error?'warn':'muted';contactFeedback.hidden=false;
+      if(error){contactFeedback.textContent=error;return}
+      // Saving permission is not permission to send. A fresh review is required.
+      usesSaved=true;approved.checked=false;address.value=email;
+      renderContacts(rosterIdentity(realRows));
+      update();contactFeedback.textContent='Email saved locally. Confirm permission again before sending this plan.';
     });
     link.addEventListener('click',e=>{
       if(($('remember').checked&&!snapshotCurrent())||(usesSaved&&matchedContact(player.identity)?.email!==address.value)){
@@ -1242,14 +1271,14 @@ function renderEmailDraft(player,plan){
         }
         const to=singleMailbox(address.value);
         if(!to||!approved.checked)return;
-        sending=true;direct.disabled=true;
+        sending=true;direct.disabled=true;saveContact.disabled=true;
         try{status.textContent=(await desktop.sendMail({kind:'roster',to,text:body,date:player.date})).message}
         catch{status.textContent='Send result unavailable. Check Gmail Sent before retrying.'}
-        finally{sending=false;direct.disabled=!singleMailbox(address.value)||!approved.checked}
+        finally{sending=false;direct.disabled=!singleMailbox(address.value)||!approved.checked;saveContact.disabled=direct.disabled}
       });
       actions.append(direct);
     }
-    item.append(addressLabel,address,consentLabel,create('p','Subject: '+EMAIL_SUBJECT,'muted'),previewLabel,preview,actions,status);
+    item.append(addressLabel,address,consentLabel,saveContact,contactFeedback,create('p','Subject: '+EMAIL_SUBJECT,'muted'),previewLabel,preview,actions,status);
     holder.append(item);update();
 }
 function inboxEntries(people,pens,type){

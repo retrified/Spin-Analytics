@@ -359,6 +359,17 @@ async function main() {
         email.dispatchEvent(new Event('input',{bubbles:true}));
         document.querySelector('#email-drafts input[type=checkbox]').click();
       });
+      await until('inline contact can be saved without leaving pitcher',()=>app.js(()=>
+        !document.querySelector('#pitchers').hidden &&
+        !document.querySelector('#email-save-contact').hidden &&
+        !document.querySelector('#email-save-contact').disabled));
+      await app.js(()=>document.querySelector('#email-save-contact').click());
+      await until('saved address and no send consent',()=>app.js(()=>
+        document.querySelector('#email-contact-feedback').textContent.includes('Email saved locally') &&
+        document.querySelector('#email-save-contact').hidden &&
+        !document.querySelector('#email-confirm').checked &&
+        !document.querySelector('#email-drafts a[href^="mailto:"]')));
+      await app.js(()=>document.querySelector('#email-confirm').click());
       await until('draft without sending', () => app.js(() => {
         const drafts = document.querySelector('#email-drafts');
         return drafts.querySelector('textarea')?.value.includes('Review the next session together.') &&
@@ -371,6 +382,7 @@ async function main() {
       await until('assignment restored after restart',()=>app.js(()=>
         document.querySelector('#inbox-cards').textContent.includes('Synthetic review plan') &&
         document.querySelector('#assigned-plan').textContent.includes('Staff only') &&
+        document.querySelector('#email-address')?.value==='pitcher@example.test' &&
         !document.querySelector('#email-confirm')?.checked));
       await navigate(app,'#nav-data','data');
       await upload(app,next,15);

@@ -405,6 +405,38 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   assert.equal(ui('private-note').value,'Ask about pitch 4');
   assert.match(node('assignment-feedback').textContent,/Couldn’t save/);
   assign();
+  // The coach can save or update a verified address from the assigned plan without leaving it.
+  const emailField=()=>find(node('email-drafts'),'email-address');
+  const emailConsent=()=>find(node('email-drafts'),'email-confirm');
+  const saveAddress=()=>find(node('email-drafts'),'email-save-contact');
+  const contactFeedback=()=>find(node('email-drafts'),'email-contact-feedback');
+  const typeAddress=value=>{emailField().value=value;emailField().handlers.input()};
+  const optIn=()=>{emailConsent().checked=true;emailConsent().handlers.change()};
+  assert.equal(saveAddress().hidden,true,'a saved matching address does not show another action');
+  typeAddress('new@example.test');
+  assert.equal(saveAddress().disabled,true);
+  optIn();
+  const priorContact=st.get(legacyKey);
+  confirmed=false;saveAddress().handlers.click();confirmed=true;
+  assert.equal(st.get(legacyKey),priorContact);
+  rosterLimit=1;saveAddress().handlers.click();rosterLimit=Infinity;
+  assert.equal(st.get(legacyKey),priorContact);
+  assert.match(contactFeedback().textContent,/wasn’t saved/);
+  st.set(legacyKey,priorContact+' ');
+  saveAddress().handlers.click();
+  assert.equal(st.get(legacyKey),priorContact+' ');
+  st.set(legacyKey,priorContact);
+  saveAddress().handlers.click();
+  assert.equal(JSON.parse(st.get(legacyKey)).contacts[0][1].email,'new@example.test');
+  assert.equal(emailConsent().checked,false,'saving is not sending consent');
+  assert.equal(saveAddress().hidden,true);
+  assert.match(contactFeedback().textContent,/Email saved locally/);
+  assert.equal(run("matchedContact(review[0].identity).email"),'new@example.test');
+  // Restore the original fixture address; a re-render should prefill it but require consent.
+  typeAddress('pitcher@example.test');optIn();saveAddress().handlers.click();
+  run('render()');
+  assert.equal(emailField().value,'pitcher@example.test');
+  assert.equal(emailConsent().checked,false);
   const afterAssign=st.get(legacyKey);
   const assigned=JSON.parse(afterAssign).assignments[0];
   assert.equal(assigned.note,'Ask about pitch 4');

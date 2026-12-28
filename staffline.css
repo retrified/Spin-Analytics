@@ -221,6 +221,7 @@ details[open] > summary { margin-bottom:7px }
 .email-card .email-consent { display:flex; font-weight:400 }
 .email-card input[type=email] { width:100% }
 .email-card .muted { font-size:13px }
+#email-save-contact { justify-self:start; text-align:left; padding-inline:0 }
 @media (max-width:1120px) {
   .app-shell { grid-template-columns:180px minmax(0,1fr) }
   .rail { padding-inline:9px }

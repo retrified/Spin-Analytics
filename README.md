@@ -27,6 +27,8 @@ successful [Windows build](https://github.com/retrified/Spin-Analytics/actions/w
 On a trusted device, enable **Settings → Local storage** to keep assignments,
 notes and pitches across sessions. Without roster saving, they disappear on
 reload. Saved templates are separate. Assigning a plan never sends a message.
+Save a verified player email directly in the assigned plan’s **Review email** section
+when roster saving is on; the next plan prefills the address but still requires review.
 
 Effort comes from the CSV, not from a setting in the report. Missing effort or
 an insufficient baseline stays ungraded. When the latest outing has missing
