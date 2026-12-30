@@ -70,7 +70,26 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   assert.equal(cell.children.length,0);
   assert.equal(node('pens').children[0].children[6].textContent,'Mild');
   assert.equal(Object.hasOwn(JSON.parse([...st.values()][0]),'effortOverrides'),false);
+
+  // Malformed headers must not quietly pick the first value for a coaching decision.
+  const diagnostic=(text,name='A__2027-01-05.csv')=>run('parseFile('+JSON.stringify(text)+','+JSON.stringify(name)+')');
+  assert.throws(()=>diagnostic('pitch,velocity,spin,Effort Pct,effort_pct\n1,90,2200,90,70'),/Repeated "effort_pct"/);
+  assert.throws(()=>diagnostic('pitch,velocity,spin,effort_pct,perceived_effort\n1,90,2200,90,70'),/More than one perceived-effort column/);
+  assert.throws(()=>diagnostic('pitch,velocity,Velocity,spin\n1,90,86,2200'),/Repeated "velocity"/);
+  assert.throws(()=>diagnostic('pitch,velocity,spin\n \n'),/No pitch records/);
+  // Vendor columns unrelated to the tracker and the manual/automatic tag pair still import.
+  assert.equal(diagnostic('pitch,velocity,spin,other,other\n1,90,2200,x,y').rows.length,1);
+  assert.throws(()=>diagnostic('PitchNo,Pitcher,RelSpeed,PitcherID,PitcherId,Date\n1,Fictional,90,001,002,2027-01-05','trackman.csv'),/Repeated "pitcherid"/);
+  const priorRoster=st.get(legacyKey);
+  const malformed='pitch,velocity,spin,effort,effort_pct\n1,90,2200,90,70';
+  file.files=[{name:'Ambiguous__2027-01-05.csv',size:malformed.length,text:async()=>malformed}];
+  await file.handlers.change({target:file});
+  assert.match(node('import').textContent,/Added 0 usable.+1 note/);
+  assert.equal(node('issues').open,true,'import errors are immediately visible');
+  assert.match(node('issueList').children[0].textContent,/More than one perceived-effort column/);
+  assert.equal(st.get(legacyKey),priorRoster,'rejected file does not alter the saved roster');
   file.files=files;await file.handlers.change({target:file});assert.match(node('import').textContent,/Added 0 usable.+220 identical/);
+
   const demo=fs.readdirSync('demo')[0];
   const raw=fs.readFileSync('demo/'+demo,'utf8');
   file.files=[{name:demo,size:raw.length,text:async()=>raw}];await file.handlers.change({target:file});
@@ -636,6 +655,22 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   assert.equal(run("realRows.filter(r=>r.comparisonExcluded&&r.source.id==='00202').length"),0);
   // The first excluded follow-up must be skipped, even with valid logged effort.
   assert.equal(compare(prior,[...sessions.slice(0,-1),{...sessions.at(-1),excluded:true}]),null);
+  // Reject one malformed file in a batch without dropping the other coach export.
+  const validNative='athlete,date,pitch,velocity,spin,pitch_type,session,effort_pct,athlete_id\nImport Pilot,2027-04-01,1,90,2250,Four-seam,pen,90,PILOT-1';
+  const beforeMixed=run('realRows.length');
+  file.files=[
+    {name:'bad.csv',size:malformed.length,text:async()=>malformed},
+    {name:'valid.csv',size:validNative.length,text:async()=>validNative}
+  ];
+  await file.handlers.change({target:file});
+  assert.match(node('import').textContent,/Added 1 usable.+2 file.+1 note/);
+  assert.equal(run('realRows.length'),beforeMixed+1);
+  assert.equal(run("realRows.at(-1).athlete"),'Import Pilot');
+  assert.equal(node('issues').open,true);
+  await setCorrection(validNative.replace('effort_pct,athlete_id','effort_pct,athlete_id,effort').replace('PILOT-1','PILOT-1,70'));
+  assert.equal(node('correction-preview').hidden,true);
+  assert.match(node('correction-status').textContent,/More than one perceived-effort column/);
+  console.log('Passed import diagnostics: repeated fields, ambiguous effort, empty files, valid mixed batch, and unsafe correction hold.');
   console.log('Passed session exclusions: raw history, independent plans, correction, append, backup and baseline isolation.');
   console.log('Passed manual plan tests: no measured trend, consent off, local restore, backup, and identity/session holds.');
   console.log('Passed assignment tests: trend thresholds, baseline ambiguity, template matching, edits, privacy, reload, filters, failures, cross-pitch replacement, corrections, history and removal.');

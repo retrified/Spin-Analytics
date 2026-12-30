@@ -34,11 +34,24 @@ function parseFile(raw,name,trackmanSpeed='mph',forCorrection=false){
   const col=(...names)=>names.map(n=>headerIndex.get(n)).find(i=>i!==undefined)??-1;
   const trackman=col('pitchno')>=0&&col('pitcher')>=0&&col('relspeed')>=0;
   const aliases={athlete:['athlete','athlete_name','pitcher','pitcher_name'],date:['date','session_date'],pitch:['pitch','pitch_number','pitch_no','pitchno'],velocity:['velocity','velocity_mph','release_speed','relspeed','rel_speed'],spin:['spin','spin_rate','spin_rpm','spinrate'],type:['pitch_type','tagged_pitch_type','taggedpitchtype','auto_pitch_type','autopitchtype'],session:['session','session_id'],effort:['effort_pct','effort_percent','perceived_effort_pct','perceived_effort','effort']};
+  // Repeated recognized fields otherwise silently choose the first value. Refuse
+  // that file rather than ingest a plausible but potentially incorrect measurement.
+  const recognized=new Set([...Object.values(aliases).flat(),'athlete_id','pitcherid','pitcher_id',
+    'pitcherteam','pitcher_team','localdatetime','utcdate','sessionid','gameuid','gameid']);
+  const seenColumns=new Set();
+  for(const h of head){
+    if(recognized.has(h)&&seenColumns.has(h))throw Error('Repeated "'+h+'" column. Keep only one column for this field, then import again.');
+    seenColumns.add(h);
+  }
+  // Unlike manual/automatic pitch tags, effort aliases do not have a defined priority.
+  if(aliases.effort.filter(h=>headerIndex.has(h)).length>1)
+    throw Error('More than one perceived-effort column. Keep one verified effort column (effort_pct) before importing.');
   const idx=Object.fromEntries(Object.entries(aliases).map(([key,names])=>[key,col(...names)]));
   if(idx.pitch<0||idx.velocity<0||idx.spin<0&&!trackman)throw Error('Missing a pitch, velocity or spin column. For TrackMan, use a pitch-by-pitch CSV with PitchNo, Pitcher and RelSpeed.');
   const fallbackDate=trackman&&col('localdatetime','utcdate')>=0;
   const f=name.match(/^(.+?)__(\d{4}-\d{2}-\d{2})\.csv$/i);
   if((idx.athlete<0||(idx.date<0&&!fallbackDate))&&!f)throw Error('Include athlete and date columns, or use Athlete Name__YYYY-MM-DD.csv.');
+  if(!parsed.some(row=>row.some(value=>value.trim())))throw Error('No pitch records below the CSV header. Export pitch-by-pitch data and try again.');
   const rows=[],flags=[],identifiedSessions=new Set();
   const dec=s=>/^\d+(?:\.\d+)?$/.test(s)?Number(s):NaN;
   const clean=s=>/^(?:undefined|nan|null|n\/a|not available|-)$/i.test(s)?'':s;
@@ -392,6 +405,7 @@ $('files').addEventListener('change',async e=>{
   }
   message='Added '+count+' usable pitches from '+files.length+' file(s). '+dupes+' identical duplicates skipped. '+notes.length+' note(s).'+(trackmanFiles?' '+trackmanFiles+' TrackMan file(s), release speed read as '+({kmh:'km/h',ms:'m/s'}[speed]??'mph')+'.':'');
   e.target.value='';$('files').disabled=false;pending=false;if($('remember').checked)persist();render(priorType||undefined);
+  $('issues').open=notes.length>0;
   if(quick&&globalThis.location){
     if(notes.length||saveFailure||!count)location.hash='import-sessions';
     else{

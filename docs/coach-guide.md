@@ -22,8 +22,9 @@ before saving again. Browser storage is not a backup.
 ## Reviewing the staff
 
 Use **Import CSV** from anywhere. Use **Settings → Import options** first
-if your TrackMan export is not in mph. Imports with notes open Settings;
-clean imports from the top button return you to the staff.
+if your TrackMan export is not in mph. Imports with notes open Settings
+and automatically expand the import notes; clean imports from the top
+button return you to the staff.
 
 Pick a pitch type above the roster. The staff lists the latest outing per
 pitcher, with the highest flags first, then ungraded outings, then outings
@@ -37,7 +38,11 @@ data** on an empty roster.
 Use the [blank template](../templates/bullpen.csv), or see the examples in
 `samples/`. Each row is a pitch. Use YYYY-MM-DD dates, mph, RPM, and a
 unique pitch number within each session. Mark perceived effort with a whole
-number from 1 to 100 in `effort_pct`; leave it empty if unknown. Use
+number from 1 to 100 in `effort_pct`; leave it empty if unknown. Keep a
+single effort column and one header for each recognized field. Staffline
+rejects files with repeated recognized headers or multiple effort aliases
+rather than silently choosing one value. A header-only file is also rejected.
+Other valid files in the same import batch are still added. Use
 effort on every imported pitch; partial or conflicting effort leaves the bullpen
 ungraded and out of future flag baselines. Keep warm-ups separate from working
 pitches (for example, use a separate warm-up session ID or import a working-only
