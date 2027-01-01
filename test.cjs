@@ -77,6 +77,14 @@ function report(q){return JSON.parse(run('JSON.stringify('+q+')'))}
   assert.throws(()=>diagnostic('pitch,velocity,spin,effort_pct,perceived_effort\n1,90,2200,90,70'),/More than one perceived-effort column/);
   assert.throws(()=>diagnostic('pitch,velocity,Velocity,spin\n1,90,86,2200'),/Repeated "velocity"/);
   assert.throws(()=>diagnostic('pitch,velocity,spin\n \n'),/No pitch records/);
+  // Alternate spellings are just as ambiguous as identical headers.
+  assert.throws(()=>diagnostic('pitch,velocity,velocity_mph,spin\n1,90,86,2200'),/More than one velocity column/);
+  assert.throws(()=>diagnostic('pitch,velocity,spin,spin_rpm\n1,90,2200,1000'),/More than one spin rate column/);
+  assert.throws(()=>diagnostic('athlete,pitcher,date,pitch,velocity,spin\nSam,Alex,2027-01-05,1,90,2200'),/More than one pitcher column/);
+  assert.throws(()=>diagnostic('PitchNo,Pitcher,RelSpeed,PitcherId,pitcher_id,Date\n1,Fictional,90,001,002,2027-01-05','trackman.csv'),/More than one pitcher ID column/);
+  assert.throws(()=>diagnostic('PitchNo,Pitcher,RelSpeed,PitcherId,athlete_id,Date\n1,Fictional,90,001,002,2027-01-05','trackman.csv'),/TrackMan file contains athlete_id/);
+  assert.equal(diagnostic('pitch_number,velocity_mph,spin_rpm,session_id,effort_percent\n1,90,2200,pen,90').rows[0].velo,90);
+
   // Vendor columns unrelated to the tracker and the manual/automatic tag pair still import.
   assert.equal(diagnostic('pitch,velocity,spin,other,other\n1,90,2200,x,y').rows.length,1);
   assert.throws(()=>diagnostic('PitchNo,Pitcher,RelSpeed,PitcherID,PitcherId,Date\n1,Fictional,90,001,002,2027-01-05','trackman.csv'),/Repeated "pitcherid"/);

@@ -40,8 +40,11 @@ Use the [blank template](../templates/bullpen.csv), or see the examples in
 unique pitch number within each session. Mark perceived effort with a whole
 number from 1 to 100 in `effort_pct`; leave it empty if unknown. Keep a
 single effort column and one header for each recognized field. Staffline
-rejects files with repeated recognized headers or multiple effort aliases
-rather than silently choosing one value. A header-only file is also rejected.
+rejects files with repeated recognized headers or competing aliases for the same
+measurement or identity (such as velocity and velocity_mph). TrackMan’s
+separate date, session/game and manual/automatic pitch-tag fallback fields
+remain supported. Do not mix Staffline athlete_id with TrackMan PitcherId.
+A header-only file is also rejected.
 Other valid files in the same import batch are still added. Use
 effort on every imported pitch; partial or conflicting effort leaves the bullpen
 ungraded and out of future flag baselines. Keep warm-ups separate from working

@@ -43,9 +43,25 @@ function parseFile(raw,name,trackmanSpeed='mph',forCorrection=false){
     if(recognized.has(h)&&seenColumns.has(h))throw Error('Repeated "'+h+'" column. Keep only one column for this field, then import again.');
     seenColumns.add(h);
   }
-  // Unlike manual/automatic pitch tags, effort aliases do not have a defined priority.
-  if(aliases.effort.filter(h=>headerIndex.has(h)).length>1)
-    throw Error('More than one perceived-effort column. Keep one verified effort column (effort_pct) before importing.');
+  // Alias spellings for the same measurement or identity have no defined
+  // priority. TrackMan's separate local/UTC dates, game/session identifiers,
+  // and tagged/automatic pitch types are intentional fallback fields.
+  const exclusiveFields={
+    'pitcher':aliases.athlete,'pitch number':aliases.pitch,'date':aliases.date,
+    'velocity':aliases.velocity,'spin rate':aliases.spin,
+    'pitcher ID':['pitcherid','pitcher_id'],'pitcher team':['pitcherteam','pitcher_team'],
+    'session':['session','session_id'],'perceived-effort':aliases.effort,
+    ...(!trackman?{'pitch type':aliases.type}:{})
+  };
+  for(const [label,names] of Object.entries(exclusiveFields)){
+    if(names.filter(h=>headerIndex.has(h)).length>1)
+      throw Error('More than one '+label+' column. Keep one verified '+label+' column'+
+        (label==='perceived-effort'?' (effort_pct)':'')+' before importing.');
+  }
+  // Standard and vendor IDs identify different namespaces; never silently
+  // choose one when a file supplies both.
+  if(trackman && headerIndex.has('athlete_id') && (headerIndex.has('pitcherid')||headerIndex.has('pitcher_id')))
+    throw Error('TrackMan file contains athlete_id. Use the vendor PitcherId and PitcherTeam, or convert to the Staffline CSV format.');
   const idx=Object.fromEntries(Object.entries(aliases).map(([key,names])=>[key,col(...names)]));
   if(idx.pitch<0||idx.velocity<0||idx.spin<0&&!trackman)throw Error('Missing a pitch, velocity or spin column. For TrackMan, use a pitch-by-pitch CSV with PitchNo, Pitcher and RelSpeed.');
   const fallbackDate=trackman&&col('localdatetime','utcdate')>=0;
