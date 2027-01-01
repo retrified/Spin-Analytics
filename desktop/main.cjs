@@ -69,9 +69,9 @@ else {
         if(picked.canceled||!picked.filePaths[0])return 'Cancelled';
         let next;
         try{next=backup.load(picked.filePaths[0])}catch{return 'Invalid'}
-        const count=data=>(data.roster?.rows.length??0).toLocaleString('en-US')+' pitches and '+data.plans.length+' plans';
+        const count=data=>(data.roster?.rows.length??0).toLocaleString('en-US')+' pitches, '+(data.roster?.assignments?.length??0)+' assignments and '+data.plans.length+' templates';
         const replace=await dialog.showMessageBox(win,{type:'warning',title:'Restore Staffline backup',
-          message:'Replace the saved roster and practice plans?',
+          message:'Replace the roster, assignments, coach notes and templates?',
           detail:'On this PC: '+count(current)+'.\nFrom backup: '+count(next)+'.\n\nThis replaces, not merges. Saved roster emails must be added and verified again. Email send history and test player are unchanged.',
           buttons:['Cancel','Continue'],defaultId:0,cancelId:0,noLink:true});
         if(replace.response!==1)return 'Cancelled';

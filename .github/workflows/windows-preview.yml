@@ -1,6 +1,8 @@
 name: Staffline Windows preview
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
     paths:
@@ -9,6 +11,7 @@ on:
       - '*.html'
       - 'staffline.css'
       - 'tracker.js'
+      - 'planning.js'
       - 'test.cjs'
       - 'templates/**'
       - 'package*.json'
@@ -21,6 +24,8 @@ jobs:
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -40,13 +45,28 @@ jobs:
           } finally { $stream.Dispose() }
           $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
           "$hash  $($installer.Name)" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - name: Build baseline 0.1.6 and verify in-place upgrade
+        shell: pwsh
+        run: |
+          $baseline = Join-Path $env:RUNNER_TEMP 'staffline-baseline'
+          git worktree add --detach $baseline f2e2861b383ca09fdbc8f2d0a57529d914e20aaf
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out baseline' }
+          Push-Location $baseline
+          try {
+            npm ci
+            if ($LASTEXITCODE -ne 0) { throw 'Baseline dependencies failed' }
+            npm run build:win
+            if ($LASTEXITCODE -ne 0) { throw 'Baseline installer failed' }
+          } finally { Pop-Location }
+          $old = (Get-Item "$baseline/dist/Staffline-Setup-0.1.6-x64.exe").FullName
+          $new = (Get-Item 'dist/Staffline-Setup-*-x64.exe').FullName
+          $dir = Join-Path $env:RUNNER_TEMP 'staffline-smoke-install'
+          node scripts/windows-smoke.cjs --upgrade $old $new $baseline $dir
+          if ($LASTEXITCODE -ne 0) { throw 'Upgrade smoke failed' }
       - name: Install and smoke-test Staffline
         shell: pwsh
         run: |
-          $setup = (Get-Item 'dist/Staffline-Setup-*-x64.exe').FullName
           $dir = Join-Path $env:RUNNER_TEMP 'staffline-smoke-install'
-          $p = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$dir") -PassThru -Wait
-          if ($p.ExitCode -ne 0) { throw "Installer exited with code $($p.ExitCode)" }
           node scripts/windows-smoke.cjs (Join-Path $dir 'Staffline.exe')
       - uses: actions/upload-artifact@v4
         with:
@@ -56,3 +76,9 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Staffline-sample-views
+          path: dist/sample-views/*.png
+          if-no-files-found: error
+          retention-days: 14
